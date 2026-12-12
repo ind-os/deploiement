@@ -223,9 +223,11 @@ def restaurer(os_: str, instantane: str) -> None:
             raise Refus(f"L'instantané {instantane} ne porte pas de sauvegarde de l'OS {os_}.")
         print(f"Restauration de l'OS {os_}, instantané {instantane}.", flush=True)
         verifier_les_adresses(os_, source / "reglages")
+        # La base se remplit à côté, l'OS tournant encore : une copie illisible le laisse tel qu'il était.
+        restauree = (source / "base.dump").exists() and lire_la_base(instance, source / "base.dump")
         service.arreter(instance)
-        if (source / "base.dump").exists():
-            remettre_la_base(instance, source / "base.dump")
+        if restauree:
+            base.remplacer(instance, restauree)
         if donnees.is_dir():
             instance.donnees.mkdir(mode=0o700, exist_ok=True)
             machine.jouer(["rsync", "-a", "--delete", f"{donnees}/", f"{instance.donnees}/"])
@@ -256,18 +258,25 @@ def verifier_les_adresses(os_: str, reglages: Path) -> None:
                 raise Refus(f"{domaine} est déjà une adresse de l'OS {autre} sur cette machine.")
 
 
-def remettre_la_base(instance: Instance, copie: Path) -> None:
-    """La base revient de sa copie, au compte de l'instance."""
+def lire_la_base(instance: Instance, copie: Path) -> str:
+    """Remplit de sa copie une base neuve, à côté de celle de l'instance et à son compte. Rend son nom."""
     print("Restauration de la base.", flush=True)
-    if base.existe(instance.base):
-        base.sql(f'drop database "{instance.base}" with (force)')
-    base.creer(instance)
+    nom = f"{instance.base}.restauration"
+    base.sql(f'drop database if exists "{nom}" with (force)')
+    base.creer(instance, nom)
     with open(copie, "rb") as entree:
         lu = subprocess.run(["runuser", "-u", "postgres", "--", "pg_restore", "--no-owner", "--no-acl",
-                             f"--role={instance.compte}", "--exit-on-error", "-d", instance.base],
+                             f"--role={instance.compte}", "--exit-on-error", "-d", nom],
                             stdin=entree, capture_output=True, cwd="/")
     if lu.returncode != 0:
-        raise Refus(f"pg_restore échoue : {lu.stderr.decode().strip()}")
+        base.sql(f'drop database "{nom}" with (force)')
+        erreur = lu.stderr.decode().strip()
+        if "unsupported version" in erreur:
+            version = machine.jouer(["pg_lsclusters", "-h"]).stdout.split()[0]
+            raise Refus(f"La copie de la base vient d'un Postgres plus récent que celui de la machine, {version} : "
+                        "elle se restaure sur une machine qui a le même Postgres, ou un plus récent.")
+        raise Refus(f"pg_restore échoue : {erreur}")
+    return nom
 
 
 def remettre_les_reglages(os_: str, reglages: Path) -> None:

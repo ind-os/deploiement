@@ -20,6 +20,8 @@ DEPOTS = {
     "mise": ("https://mise.jdx.dev/gpg-key.pub", "deb [signed-by={cle} arch={arch}] https://mise.jdx.dev/deb stable main"),
 }
 IMPORT_CADDY = f"import {machine.CADDY}/*.caddy"
+# Le dépôt de paquets du projet PostgreSQL, que pose le script de postgresql-common.
+PGDG = "/etc/apt/sources.list.d/pgdg.list"
 # Les timers de l'outil : leur nom, la sous-commande qu'ils jouent, ce qu'elle fait, et quand.
 TIMERS = (
     ("sauvegarde", "sauvegarder", "La sauvegarde de chaque nuit des OS de la machine",
@@ -34,9 +36,14 @@ def installer(cle: str | None) -> None:
     for paquet in DEPOTS:
         if shutil.which(paquet) is None:
             installer_par_son_depot(paquet)
-    # Postgres et restic, ceux d'Ubuntu, quand la machine n'en a pas.
-    if shutil.which("pg_lsclusters") is None:
+    # Postgres, par le dépôt du projet PostgreSQL : sa dernière version lit la copie d'une base de toute version plus
+    # ancienne, si bien qu'un OS se restaure d'une machine à l'autre.
+    if shutil.which("pg_lsclusters") is None or not Path(PGDG).exists():
+        apt("install", "-y", "-q", "postgresql-common")
+        subprocess.run(["/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh", "-y"], check=True)
+    if not list(Path("/etc/postgresql").glob("*/main")):
         apt("install", "-y", "-q", "postgresql")
+    # restic, celui d'Ubuntu.
     if shutil.which("restic") is None:
         apt("install", "-y", "-q", "restic")
     if not machine.compte_existe(machine.COMPTE):
