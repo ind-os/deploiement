@@ -1,0 +1,49 @@
+"""Les noms venus d'un geste ou d'un dépôt, validés avant de servir."""
+
+import re
+
+from deploiement import Refus
+
+# Un nom d'OS sert de nom de compte Unix, préfixé de os-, et de nom de dossier : 28 caractères au plus.
+NOM_OS = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
+NOM_ADRESSE = re.compile(r"[a-z][a-z0-9_]*")
+ETIQUETTE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+CLE_PUBLIQUE = re.compile(
+    r"(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com"
+    r"|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,2}(?: [A-Za-z0-9@._ -]*)?"
+)
+
+
+def nom_os(texte: str) -> str:
+    if len(texte) > 28 or not NOM_OS.fullmatch(texte):
+        raise Refus(f"Nom d'OS illisible : {texte!r}. Attendu : des minuscules, des chiffres et des tirets, 28 au plus.")
+    return texte
+
+
+def domaine(texte: str) -> str:
+    etiquettes = texte.split(".")
+    if len(texte) > 253 or len(etiquettes) < 2 or not all(ETIQUETTE.fullmatch(e) for e in etiquettes):
+        raise Refus(f"Domaine illisible : {texte!r}. Attendu : monos.exemple.ch, en minuscules.")
+    return texte
+
+
+def adresse(texte: str) -> tuple[str, str]:
+    """[<nom>=]<domaine> : le nom de l'adresse, vide pour l'adresse d'un OS qui n'en nomme pas, et son domaine."""
+    nom, egal, dom = texte.rpartition("=")
+    if egal and not NOM_ADRESSE.fullmatch(nom):
+        raise Refus(f"Nom d'adresse illisible : {nom!r}. Attendu : des minuscules, des chiffres et des _.")
+    return nom, domaine(dom)
+
+
+def commit(texte: str) -> str:
+    if not COMMIT.fullmatch(texte):
+        raise Refus(f"Commit illisible : {texte!r}.")
+    return texte
+
+
+def cle_publique(texte: str) -> str:
+    texte = texte.strip()
+    if not CLE_PUBLIQUE.fullmatch(texte):
+        raise Refus("Clé illisible. Attendu : une clé publique SSH sur une ligne, ssh-ed25519 AAAA… commentaire.")
+    return texte
