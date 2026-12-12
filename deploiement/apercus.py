@@ -147,7 +147,8 @@ def suivre(os_: str, apercu: str, commit: str, archive) -> None:
         partis = sorted(avant - set(apres))
         if partis:
             machine.en_compte(instance.compte, ["rm", "-f", "--", *partis], cwd=instance.chaud)
-        machine.en_compte(instance.compte, ["rsync", "-rlt", "--checksum", f"{provisoire}/", f"{instance.chaud}/"])
+        # Seul un fichier au contenu changé s'écrit : dev ne recharge que lui.
+        machine.en_compte(instance.compte, ["rsync", "-rl", "--checksum", f"{provisoire}/", f"{instance.chaud}/"])
     finally:
         machine.effacer(provisoire)
     noter_les_fichiers(instance, apres)
