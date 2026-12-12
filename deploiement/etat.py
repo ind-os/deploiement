@@ -32,7 +32,7 @@ DISQUE_MAXIMUM = 80
 def adresses_de_la_machine() -> set[str]:
     """Les adresses IP publiques que portent les interfaces de la machine."""
     lu = machine.jouer(["ip", "-j", "address", "show", "scope", "global"]).stdout
-    return {str(ipaddress.ip_address(a["local"])) for i in json.loads(lu) for a in i.get("addr_info", [])}
+    return {str(ipaddress.ip_address(a["local"])) for i in json.loads(lu) for a in i.get("addr_info", []) if "local" in a}
 
 
 def verifier_l_adresse(domaine: str, locales: set[str]) -> tuple[str, bool]:
