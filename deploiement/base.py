@@ -57,7 +57,7 @@ def copier(instance: Instance, commit: str) -> None:
     """Copie la base, que personne n'utilise, sous le nom de la version qu'elle servait."""
     copie = nom_de_copie(instance, commit)
     sql(f'drop database if exists "{copie}"')
-    sql(f'create database "{copie}" template "{instance.base}"')
+    sql(f'create database "{copie}" template "{instance.base}" owner "{instance.compte}"')
     sql(f'revoke connect on database "{copie}" from public')
 
 
@@ -86,7 +86,9 @@ def effacer(instance: Instance) -> None:
 
 
 def effacer_le_role(compte: str) -> None:
-    """Efface chaque base d'un compte, ses copies comprises, puis son rôle."""
-    for nom in sql(f"select datname from pg_database where pg_get_userbyid(datdba) = '{compte}'").split():
+    """Efface chaque base d'un compte, puis son rôle. Chacune porte son nom : <compte>, ou <compte>.<suite> pour
+    une copie, la base d'un aperçu et ses copies."""
+    for nom in sql(f"select datname from pg_database where datname = '{compte}' "
+                   f"or starts_with(datname, '{compte}.')").split():
         sql(f'drop database "{nom}" with (force)')
     sql(f'drop role if exists "{compte}"')
