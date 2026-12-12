@@ -1,20 +1,26 @@
 """Ce qu'une clé peut demander. Chaque clé porte un niveau et une portée, écrits avec elle dans les clés du compte
-deploiement : livrer ou tenir, pour un OS ou pour toute la machine."""
+deploiement : livrer ou tenir, pour un OS ou pour toute la machine.
+
+- Livrer : pousser, ouvrir et fermer un aperçu.
+- Tenir : tout le reste.
+- Seule une clé qui tient toute la machine crée un OS et règle les clés de la machine.
+"""
 
 from deploiement import Refus
 
 NIVEAUX = ("livrer", "tenir")
 # Les gestes d'une clé qui livre ; une clé qui tient les joue tous.
-QUI_LIVRENT = {"pousser"}
-# Les gestes que seule une clé qui tient toute la machine joue.
+QUI_LIVRENT = {"pousser", "apercu"}
+# Les gestes sur un OS que seule une clé qui tient la machine joue.
 DE_LA_MACHINE = {"creer"}
 
 
 def autoriser(niveau: str, portee: str | None, os_: str | None, geste: str) -> None:
-    """Refuse le geste que la clé ne peut pas jouer. Une portée vide est celle de toute la machine."""
+    """Refuse le geste que la clé ne peut pas jouer. Une portée vide est celle de toute la machine ; un geste sans OS
+    vise la machine."""
     if geste == "aide":
         return
-    if geste in DE_LA_MACHINE:
+    if os_ is None or geste in DE_LA_MACHINE:
         if niveau != "tenir" or portee:
             raise Refus(f"Geste refusé : {geste} demande une clé qui tient la machine.")
         return

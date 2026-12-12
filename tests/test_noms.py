@@ -11,6 +11,19 @@ class Noms(unittest.TestCase):
             with self.assertRaises(Refus, msg=mauvais):
                 noms.nom_os(mauvais)
 
+    def test_les_gestes_de_la_machine_ne_nomment_pas_un_os(self):
+        for nom in ("aide", "cle"):
+            with self.assertRaises(Refus):
+                noms.nom_os(nom)
+
+    def test_slug(self):
+        self.assertEqual(noms.slug("claude/ajout-agenda"), "claude-ajout-agenda")
+        self.assertEqual(noms.slug("Fix_Page"), "fix-page")
+        self.assertEqual(noms.slug("essai"), "essai")
+        for mauvais in ("---", "a..b", "-a", "a b", "a.lock", "é"):
+            with self.assertRaises(Refus, msg=mauvais):
+                noms.slug(mauvais)
+
     def test_domaine(self):
         for bon in ("page.proto.exemple.ch", "exemple.ch", "a-b.c1.ch"):
             self.assertEqual(noms.domaine(bon), bon)

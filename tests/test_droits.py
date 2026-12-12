@@ -16,10 +16,18 @@ class Droits(unittest.TestCase):
         with self.assertRaises(Refus):
             autoriser("tenir", "page", "autre", "pousser")
 
-    def test_qui_livre_pousse_seulement(self):
-        autoriser("livrer", "", "page", "pousser")
-        autoriser("livrer", "page", "page", "pousser")
+    def test_qui_livre_pousse_et_ouvre_des_apercus(self):
+        for geste in ("pousser", "apercu"):
+            autoriser("livrer", "", "page", geste)
+            autoriser("livrer", "page", "page", geste)
         autoriser("livrer", "page", None, "aide")
-        for geste in ("adresse", "creer", "secret", "revenir"):
+        for geste in ("adresse", "creer", "secret", "revenir", "cle"):
             with self.assertRaises(Refus, msg=geste):
                 autoriser("livrer", "", "page", geste)
+
+    def test_les_cles_de_la_machine(self):
+        autoriser("tenir", "", None, "cle")
+        autoriser("tenir", "page", "page", "cle")
+        for niveau, portee in (("tenir", "page"), ("livrer", "")):
+            with self.assertRaises(Refus):
+                autoriser(niveau, portee, None, "cle")

@@ -4,15 +4,20 @@
                                       du client, vérifie que la clé la permet, puis la joue
   geste <niveau> <os|""> <demande>    root, par l'entrée : joue un geste
   recevoir                            le crochet pre-receive d'un dépôt nu
-  mettre-en-service <os> <commit>     root, par recevoir : met en service la version que l'entrée standard porte en tar
-  lancer <os>                         sous le compte de l'OS, par systemd : lance la version en service
+  recu                                le crochet post-receive d'un dépôt nu
+  mettre-en-service <os> <commit> [<aperçu>]
+                                      root, par recevoir : met en service la version que l'entrée standard porte en tar
+  suivre <os> <aperçu> <commit>       root, par recu : met à jour sur place un aperçu à chaud
+  lancer <os> [<aperçu>]              sous le compte de l'instance, par systemd : lance la version en service, ou dev
+                                      dans le dossier d'un aperçu à chaud
 """
 
 import os
 import subprocess
 import sys
 
-from deploiement import Refus, demande, droits, gestes, installation, machine, mise_en_service, noms, os_toml
+from deploiement import Refus, apercus, demande, droits, gestes, installation, machine, mise_en_service, noms, os_toml
+from deploiement.machine import Instance
 
 
 def principal(arguments: list[str]) -> int:
@@ -28,10 +33,14 @@ def principal(arguments: list[str]) -> int:
                 geste(niveau, noms.nom_os(portee) if portee else "", commande)
             case ["recevoir"]:
                 mise_en_service.recevoir()
-            case ["mettre-en-service", os_, commit]:
-                mise_en_service.mettre_en_service(os_, commit)
-            case ["lancer", os_]:
-                lancer(noms.nom_os(os_))
+            case ["recu"]:
+                mise_en_service.recu()
+            case ["mettre-en-service", os_, commit, *apercu] if len(apercu) <= 1:
+                mettre_en_service(noms.nom_os(os_), noms.commit(commit), *apercu)
+            case ["suivre", os_, apercu, commit]:
+                suivre(noms.nom_os(os_), apercu, noms.commit(commit))
+            case ["lancer", os_, *apercu] if len(apercu) <= 1:
+                lancer(Instance(noms.nom_os(os_), *apercu))
             case _:
                 raise Refus(__doc__)
     except Refus as refus:
@@ -63,10 +72,30 @@ def geste(niveau: str, portee: str, commande: str) -> None:
     gestes.jouer(lue.os, lue.geste, lue.mots)
 
 
-def lancer(os_: str) -> None:
-    """Sous le compte de l'OS : la commande lancer de la version en service, dans son dossier, avec ses outils et son
-    environnement."""
-    version = (machine.dossier(os_) / "courante").resolve()
-    regles = os_toml.lire((version / "os.toml").read_text())
-    os.chdir(version)
-    os.execvpe("mise", machine.par_mise(regles["lancer"]), machine.environnement(os_, regles))
+def mettre_en_service(os_: str, commit: str, apercu: str | None = None) -> None:
+    """En root, par le crochet pre-receive : l'OS, ou l'aperçu ouvert qu'il nomme."""
+    machine.exiger_root()
+    machine.exiger(os_)
+    instance = Instance(os_, apercu)
+    if apercu and not machine.ouvert(instance):
+        raise Refus(f"{instance.dit} n'est pas ouvert.")
+    with machine.verrou(os_):
+        mise_en_service.mettre_en_service(instance, commit, sys.stdin.buffer)
+
+
+def suivre(os_: str, apercu: str, commit: str) -> None:
+    """En root, par le crochet post-receive."""
+    machine.exiger_root()
+    machine.exiger(os_)
+    with machine.verrou(os_):
+        apercus.suivre(os_, apercu, commit, sys.stdin.buffer)
+
+
+def lancer(instance: Instance) -> None:
+    """Sous le compte de l'instance : la commande lancer de la version en service, dans son dossier, ou dev dans le
+    dossier d'un aperçu à chaud ; avec ses outils et son environnement."""
+    a_chaud = (instance.reglages / "a-chaud").exists()
+    dossier = instance.chaud if a_chaud else (instance.dossier / "courante").resolve()
+    regles = os_toml.lire((dossier / "os.toml").read_text())
+    os.chdir(dossier)
+    os.execvpe("mise", machine.par_mise(regles["dev" if a_chaud else "lancer"]), machine.environnement(instance, regles))

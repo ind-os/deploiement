@@ -11,7 +11,7 @@ import stat
 import subprocess
 from pathlib import Path
 
-from deploiement import Refus, machine, noms
+from deploiement import Refus, cles, machine
 
 # Les dépôts de paquets des éditeurs : leur clé, et la ligne de leur dépôt, où {cle} et {arch} se remplacent.
 DEPOTS = {
@@ -43,7 +43,7 @@ def installer(cle: str | None) -> None:
     # Le compte deploiement passe en root par ce seul programme, pour un geste ou une mise en service, que le
     # programme vérifie.
     regle = "".join(f"{machine.COMPTE} ALL=(root) NOPASSWD: {machine.PROGRAMME} {sous_commande} *\n"
-                    for sous_commande in ("geste", "mettre-en-service"))
+                    for sous_commande in ("geste", "mettre-en-service", "suivre"))
     provisoire = machine.SUDOERS.with_name(".deploiement.neuf")
     provisoire.write_text(regle)
     provisoire.chmod(0o440)
@@ -54,7 +54,7 @@ def installer(cle: str | None) -> None:
         machine.ecrire(machine.CADDYFILE, caddyfile.rstrip("\n") + f"\n{IMPORT_CADDY}\n")
         machine.jouer(["systemctl", "reload", "caddy"])
     if cle:
-        autoriser(noms.cle_publique(cle))
+        autoriser(cle)
     version = machine.jouer(["git", "-C", machine.CODE, "describe", "--always", "--dirty"]).stdout.strip()
     print(f"L'outil de déploiement est installé, à la version {version}. Les gestes : ssh deploiement@<machine> aide")
 
@@ -86,10 +86,8 @@ def installer_par_son_depot(paquet: str) -> None:
 
 
 def autoriser(cle: str) -> None:
-    """Autorise une clé qui tient la machine ; elle remplace la ligne de la même clé. pty laisse taper la valeur
-    d'un secret masquée, par ssh -t."""
-    corps = cle.split()[1]
-    lignes = [ligne for ligne in machine.CLES.read_text().splitlines() if corps not in ligne.split()]
-    lignes.append(f'command="{machine.PROGRAMME} entree tenir",restrict,pty {cle}')
-    machine.ecrire(machine.CLES, "".join(f"{ligne}\n" for ligne in lignes))
+    """Autorise une clé qui tient la machine ; elle remplace la ligne de la même clé."""
+    texte = machine.CLES.read_text()
+    toutes, _ = cles.autoriser(cles.lire(texte), None, ["tenir", cle])
+    cles.enregistrer(texte, toutes)
     print("Cette clé tient la machine.")

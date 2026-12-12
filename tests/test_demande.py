@@ -18,6 +18,11 @@ class Lire(unittest.TestCase):
         self.assertEqual(lire("page adresse poser site=site.exemple.ch"),
                          Demande("adresse", "page", ["poser", "site=site.exemple.ch"]))
 
+    def test_cle(self):
+        self.assertEqual(lire("cle lister"), Demande("cle", None, ["lister"]))
+        self.assertEqual(lire("page cle autoriser livrer ssh-ed25519 AAAA robot"),
+                         Demande("cle", "page", ["autoriser", "livrer", "ssh-ed25519", "AAAA", "robot"]))
+
     def test_refus(self):
         for commande in ("git-upload-pack 'page'", "git-receive-pack '../etc'", "page", "Page creer", "'page"):
             with self.assertRaises(Refus, msg=commande):
