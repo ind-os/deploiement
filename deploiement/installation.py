@@ -40,6 +40,9 @@ def installer(cle: str | None) -> None:
         dossier.mkdir(mode=0o755, exist_ok=True)
         dossier.chmod(0o755)
     machine.CLES.touch(mode=0o644, exist_ok=True)
+    # Les réglages de chaque OS se lisent par le compte deploiement, ses crochets et ses aperçus.
+    for os_ in machine.tous_les_os():
+        (machine.REGLAGES / os_).chmod(0o755)
     # Le compte deploiement passe en root par ce seul programme, pour un geste ou une mise en service, que le
     # programme vérifie.
     regle = "".join(f"{machine.COMPTE} ALL=(root) NOPASSWD: {machine.PROGRAMME} {sous_commande} *\n"
