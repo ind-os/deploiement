@@ -1,7 +1,9 @@
 """La sauvegarde d'un OS, par restic, vers un dépôt dans un bucket S3, hors de la machine. Elle prend ce que Git ne
 porte pas : la base, le dossier donnees, les deux jeux de secrets et les adresses. Elle est chiffrée par la clé de
 l'OS, tirée à sa création, que sauvegarde cle montre pour le coffre de l'entreprise. Chaque nuit, un timer la joue
-pour chaque OS qui a une destination ; elle garde 7 jours, 4 semaines et 12 mois.
+pour chaque OS qui a une destination et que cette machine a déjà sauvegardé une fois ; elle garde 7 jours, 4
+semaines et 12 mois. Une machine qui reçoit un OS par restaurer ne sauvegarde dans son dépôt qu'après un premier
+sauvegarder joué sur elle : deux machines n'y écrivent pas à la fois sans qu'on l'ait décidé.
 
   /etc/deploiement/<os>/cle-de-sauvegarde     la clé de l'OS, que seul root lit
   /etc/deploiement/<os>/sauvegarde            le dépôt et ses accès, que seul root lit
@@ -74,17 +76,17 @@ def restic(os_: str, *arguments: str, reglages: dict[str, str] | None = None, **
     return subprocess.run(["restic", *arguments], env=env, capture_output=True, text=True, **options)
 
 
-def ouvrir_le_depot(os_: str, reglages: dict[str, str]) -> str:
-    """Vérifie que la clé de l'OS ouvre le dépôt, ou le crée s'il n'existe pas. Rend ce qui s'est fait."""
+def ouvrir_le_depot(os_: str, reglages: dict[str, str]) -> bool:
+    """Vérifie que la clé de l'OS ouvre le dépôt, ou le crée s'il n'existe pas. Rend vrai s'il naît."""
     lu = restic(os_, "cat", "config", reglages=reglages)
     if lu.returncode == 0:
-        return "La clé de l'OS ouvre ce dépôt."
+        return False
     if "wrong password" in lu.stderr:
         raise Refus("La clé de l'OS n'ouvre pas ce dépôt. Celle qui l'a créé se pose par sauvegarde cle poser.")
     cree = restic(os_, "init", reglages=reglages)
     if cree.returncode != 0:
         raise Refus(f"Le dépôt ne s'ouvre pas et ne se crée pas :\n{lu.stderr.strip()}\n{cree.stderr.strip()}")
-    return "Le dépôt est créé."
+    return True
 
 
 def poser(os_: str, depot: str) -> None:
@@ -94,10 +96,17 @@ def poser(os_: str, depot: str) -> None:
     secret = noms.acces(lire_une_valeur("Secret d'accès"))
     tirer_la_cle(os_)
     reglages = {"DEPOT": depot, "AWS_ACCESS_KEY_ID": identifiant, "AWS_SECRET_ACCESS_KEY": secret}
-    fait = ouvrir_le_depot(os_, reglages)
+    neuf = ouvrir_le_depot(os_, reglages)
     machine.ecrire_paires(destination(os_), reglages, mode=0o600)
-    print(f"{fait} L'OS {os_} se sauvegarde chaque nuit vers {depot}. Une sauvegarde se joue tout de suite par : "
-          f"{os_} sauvegarder")
+    if neuf:
+        print(f"Le dépôt {depot} est créé.", flush=True)
+        sauvegarder(os_)
+        print(f"L'OS {os_} se sauvegarde chaque nuit.")
+    elif derniere(os_):
+        print(f"La clé de l'OS ouvre {depot}. L'OS {os_} se sauvegarde chaque nuit.")
+    else:
+        print(f"La clé de l'OS ouvre {depot}, qui porte déjà des sauvegardes. Cette machine y sauvegarde chaque nuit "
+              f"après une première sauvegarde jouée sur elle : {os_} sauvegarder")
 
 
 def montrer_la_cle(os_: str) -> None:
@@ -146,7 +155,7 @@ def dire_la_derniere(os_: str) -> str:
     quand = derniere(os_)
     echec = machine.lire(machine.REGLAGES / os_ / "echec-de-sauvegarde")
     texte = ("Dernière sauvegarde : " + datetime.fromtimestamp(quand).strftime("%d.%m.%Y %H:%M")) if quand \
-        else "Aucune sauvegarde réussie."
+        else "Aucune sauvegarde réussie depuis cette machine."
     return texte + (f" La dernière échoue : {echec}" if echec else "")
 
 
@@ -161,7 +170,7 @@ def sauvegarder(os_: str) -> None:
     try:
         if base.existe(instance.base):
             with open(os.open(dossier / "base.dump", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as copie:
-                lu = subprocess.run(["runuser", "-u", "postgres", "--", "pg_dump", "-Fc", instance.base],
+                lu = subprocess.run(["runuser", "-u", instance.compte, "--", "pg_dump", "-Fc", instance.base],
                                     stdout=copie, stderr=subprocess.PIPE, text=False, cwd="/")
             if lu.returncode != 0:
                 raise Refus(f"pg_dump échoue : {lu.stderr.decode().strip()}")
@@ -193,7 +202,7 @@ def sauvegarder_tout() -> None:
     les autres ; il se dit à la fin, et etat le montre."""
     echecs = []
     for os_ in machine.tous_les_os():
-        if destination(os_).exists():
+        if destination(os_).exists() and derniere(os_):
             try:
                 with machine.verrou(os_):
                     sauvegarder(os_)
@@ -231,7 +240,7 @@ def restaurer(os_: str, instantane: str) -> None:
         if donnees.is_dir():
             instance.donnees.mkdir(mode=0o700, exist_ok=True)
             machine.jouer(["rsync", "-a", "--delete", f"{donnees}/", f"{instance.donnees}/"])
-            machine.jouer(["chown", "-R", f"{instance.compte}:{instance.compte}", instance.donnees])
+            machine.jouer(["chown", "-R", "-h", f"{instance.compte}:{instance.compte}", instance.donnees])
         remettre_les_reglages(os_, source / "reglages")
     finally:
         machine.effacer(cible)
@@ -259,14 +268,15 @@ def verifier_les_adresses(os_: str, reglages: Path) -> None:
 
 
 def lire_la_base(instance: Instance, copie: Path) -> str:
-    """Remplit de sa copie une base neuve, à côté de celle de l'instance et à son compte. Rend son nom."""
+    """Remplit de sa copie une base neuve, à côté de celle de l'instance et à son compte. pg_restore se joue sous ce
+    compte : ce que la copie fait jouer à Postgres tourne avec ses droits, jamais en superutilisateur. Rend son nom."""
     print("Restauration de la base.", flush=True)
     nom = f"{instance.base}.restauration"
     base.sql(f'drop database if exists "{nom}" with (force)')
     base.creer(instance, nom)
     with open(copie, "rb") as entree:
-        lu = subprocess.run(["runuser", "-u", "postgres", "--", "pg_restore", "--no-owner", "--no-acl",
-                             f"--role={instance.compte}", "--exit-on-error", "-d", nom],
+        lu = subprocess.run(["runuser", "-u", instance.compte, "--", "pg_restore", "--no-owner", "--no-acl",
+                             "--exit-on-error", "-d", nom],
                             stdin=entree, capture_output=True, cwd="/")
     if lu.returncode != 0:
         base.sql(f'drop database "{nom}" with (force)')

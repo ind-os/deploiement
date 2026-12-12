@@ -22,6 +22,19 @@ DEPOTS = {
 IMPORT_CADDY = f"import {machine.CADDY}/*.caddy"
 # Le dépôt de paquets du projet PostgreSQL, que pose le script de postgresql-common.
 PGDG = "/etc/apt/sources.list.d/pgdg.list"
+# Les mises à jour de sécurité des dépôts des éditeurs s'installent seules, comme celles d'Ubuntu. Une nouvelle version
+# majeure de Postgres, qu'apporteraient ses paquets génériques, ne s'installe pas seule.
+MISES_A_JOUR = Path("/etc/apt/apt.conf.d/52deploiement")
+REGLES_DES_MISES_A_JOUR = """// Écrit par l'outil de déploiement.
+Unattended-Upgrade::Origins-Pattern {
+  "origin=cloudsmith/caddy/stable";
+  "origin=apt.postgresql.org";
+  "origin=mise repository";
+};
+Unattended-Upgrade::Package-Blacklist {
+  "^postgresql(-client|-contrib|-doc)?$";
+};
+"""
 # Les timers de l'outil : leur nom, la sous-commande qu'ils jouent, ce qu'elle fait, et quand.
 TIMERS = (
     ("sauvegarde", "sauvegarder", "La sauvegarde de chaque nuit des OS de la machine",
@@ -46,6 +59,9 @@ def installer(cle: str | None) -> None:
     # restic, celui d'Ubuntu.
     if shutil.which("restic") is None:
         apt("install", "-y", "-q", "restic")
+    if shutil.which("unattended-upgrade") is None:
+        apt("install", "-y", "-q", "unattended-upgrades")
+    machine.ecrire(MISES_A_JOUR, REGLES_DES_MISES_A_JOUR)
     if not machine.compte_existe(machine.COMPTE):
         # Le shell du compte joue la commande forcée de chaque clé ; aucune clé n'en a d'autre.
         machine.jouer(["useradd", "--system", "--user-group", "--no-create-home", "--home-dir", machine.DOSSIERS,

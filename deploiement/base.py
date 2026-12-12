@@ -83,3 +83,10 @@ def effacer(instance: Instance) -> None:
     """Efface la base de l'instance et ses copies."""
     for nom in [*copies(instance), instance.base]:
         sql(f'drop database if exists "{nom}" with (force)')
+
+
+def effacer_le_role(compte: str) -> None:
+    """Efface chaque base d'un compte, ses copies comprises, puis son rôle."""
+    for nom in sql(f"select datname from pg_database where pg_get_userbyid(datdba) = '{compte}'").split():
+        sql(f'drop database "{nom}" with (force)')
+    sql(f'drop role if exists "{compte}"')
