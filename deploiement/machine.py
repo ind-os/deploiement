@@ -26,6 +26,7 @@ où <dossier> est /srv/deploiement/<os> pour l'OS en service, /srv/deploiement/<
 import fcntl
 import os
 import pwd
+import shutil
 import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -146,6 +147,14 @@ def jouer(commande: list, **options) -> subprocess.CompletedProcess:
 def en_compte(nom: str, commande: list, **options) -> subprocess.CompletedProcess:
     """Joue une commande sous un autre compte que root : tout ce qui touche au contenu d'un dépôt passe par là."""
     return jouer(["runuser", "-u", nom, "--", *commande], umask=0o022, **options)
+
+
+def effacer(chemin: Path) -> None:
+    """Efface un dossier, ou un lien, en root : rmtree ne suit aucun lien, même posé pendant qu'il efface."""
+    if chemin.is_symlink() or chemin.is_file():
+        chemin.unlink()
+    elif chemin.is_dir():
+        shutil.rmtree(chemin)
 
 
 def compte_existe(nom: str) -> bool:

@@ -9,7 +9,6 @@ Sa base naît vide et se remplit une fois par demo. Il lit le jeu de secrets des
 """
 
 import secrets
-import shutil
 import subprocess
 from contextlib import contextmanager
 from pathlib import Path
@@ -80,8 +79,7 @@ def ouvrir_construit(instance: Instance, commit: str, archive) -> None:
             demarrer_a_chaud(instance)
             print(f"{instance.dit} reste à chaud.")
         raise
-    if instance.chaud.exists():
-        machine.en_compte(instance.compte, ["rm", "-rf", "--", instance.chaud])
+    machine.effacer(instance.chaud)
 
 
 def ouvrir_a_chaud(instance: Instance, commit: str, archive) -> None:
@@ -151,7 +149,7 @@ def suivre(os_: str, apercu: str, commit: str, archive) -> None:
             machine.en_compte(instance.compte, ["rm", "-f", "--", *partis], cwd=instance.chaud)
         machine.en_compte(instance.compte, ["rsync", "-rlt", "--checksum", f"{provisoire}/", f"{instance.chaud}/"])
     finally:
-        machine.en_compte(instance.compte, ["rm", "-rf", "--", provisoire])
+        machine.effacer(provisoire)
     noter_les_fichiers(instance, apres)
     machine.ecrire(instance.reglages / "commit-a-chaud", f"{commit}\n")
     print(f"{instance.dit} suit {commit[:7]}, à chaud.")
@@ -170,11 +168,5 @@ def fermer_instance(instance: Instance) -> None:
     machine.recharger_caddy(instance, None)
     if base.existe(instance.base) or base.copies(instance):
         base.effacer(instance)
-    if instance.dossier.is_dir():
-        for enfant in instance.dossier.iterdir():
-            if enfant.is_dir() and not enfant.is_symlink():
-                machine.en_compte(instance.compte, ["rm", "-rf", "--", enfant])
-            else:
-                enfant.unlink()
-        instance.dossier.rmdir()
-    shutil.rmtree(instance.reglages, ignore_errors=True)
+    machine.effacer(instance.dossier)
+    machine.effacer(instance.reglages)

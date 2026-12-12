@@ -113,7 +113,7 @@ def mettre_en_service(instance: Instance, commit: str, archive) -> None:
     except Refus:
         # Une version refusée ne garde pas sa place sur le disque, sauf celle qui sert encore.
         if neuve and en_service(instance) != commit:
-            machine.en_compte(instance.compte, ["rm", "-rf", "--", version])
+            machine.effacer(version)
         raise
     machine.noter_dans_l_historique(instance, commit)
     elaguer(instance)
@@ -143,10 +143,12 @@ def extraire(instance: Instance, commit: str, archive) -> tuple[Path, bool]:
 def extraire_dans(instance: Instance, archive, dossier: Path) -> None:
     """Extrait une archive dans un dossier neuf, sous le compte de l'instance."""
     provisoire = dossier.with_name(f".{dossier.name}")
-    machine.en_compte(instance.compte, ["rm", "-rf", "--", provisoire, dossier])
-    machine.en_compte(instance.compte, ["mkdir", "--", provisoire])
+    machine.effacer(provisoire)
+    machine.effacer(dossier)
+    provisoire.mkdir(mode=0o755)
+    machine.jouer(["chown", f"{instance.compte}:{instance.compte}", provisoire])
     machine.en_compte(instance.compte, ["tar", "-x", "-C", provisoire], stdin=archive)
-    machine.en_compte(instance.compte, ["mv", "-T", "--", provisoire, dossier])
+    provisoire.rename(dossier)
 
 
 def preparer_la_version(instance: Instance, dossier: Path, regles: dict) -> None:
@@ -256,6 +258,6 @@ def elaguer(instance: Instance) -> None:
             gardees.append(commit)
     for version in instance.versions.iterdir():
         if version.name not in gardees:
-            machine.en_compte(instance.compte, ["rm", "-rf", "--", version])
+            machine.effacer(version)
     if base.existe(instance.base):
         base.elaguer_les_copies(instance, set(gardees))
