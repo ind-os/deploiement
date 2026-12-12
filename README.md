@@ -13,7 +13,7 @@ sudo git clone https://github.com/ind-os/deploiement /opt/deploiement
 sudo /opt/deploiement/bin/deploiement installer "ssh-ed25519 AAAA… manu"
 ```
 
-L'installation pose Caddy, Postgres et mise quand ils manquent, le compte `deploiement`, par qui tout entre, et autorise la clé donnée. Rejouée, elle remet chaque chose en place sans rien perdre ; elle met l'outil à jour après `sudo git -C /opt/deploiement pull`.
+L'installation pose Caddy, Postgres, restic et mise quand ils manquent, le compte `deploiement`, par qui tout entre, les timers de la sauvegarde et de la surveillance, et autorise la clé donnée. Postgres vient du dépôt du projet PostgreSQL, à sa dernière version : elle lit la copie d'une base de toute version plus ancienne. Rejouée, elle remet chaque chose en place sans rien perdre ; elle met l'outil à jour après `sudo git -C /opt/deploiement pull`.
 
 ## Le fichier de l'OS
 
@@ -65,6 +65,9 @@ ssh deploiement@<machine> cle autoriser livrer "ssh-ed25519 AAAA… robot"   # p
 ssh deploiement@<machine> monos cle autoriser tenir "ssh-ed25519 AAAA… alice"  # pour monos seul
 ssh deploiement@<machine> cle lister                                # empreinte, niveau et portée de chaque clé
 ssh deploiement@<machine> cle retirer SHA256:…
+ssh deploiement@<machine> etat                                      # l'état de chaque OS et de la machine
+ssh deploiement@<machine> monos erreurs                             # les erreurs des dernières 24 heures
+ssh deploiement@<machine> monos erreurs ma-branche                  # celles d'un aperçu
 ssh deploiement@<machine> monos revenir                             # la version précédente, sans la reconstruire
 ssh deploiement@<machine> monos revenir --avec-la-base              # avec la base d'avant sa bascule
 ```
@@ -94,6 +97,48 @@ Un OS qui sert un dossier bascule sans arrêt. La branche `main` de la machine n
 
 Un OS qui dit `base = "postgres"` a sa base, `os-<os>`, créée au premier push. Son rôle Postgres porte le nom de son compte Unix, en est le seul propriétaire, et y entre par le socket de la machine, sans mot de passe. Aucun autre OS ne s'y connecte. Le schéma et les migrations restent à l'OS : `avant`, ou son démarrage.
 
+## Les sauvegardes
+
+L'outil sauvegarde ce que Git ne porte pas : la base, le dossier `donnees`, les deux jeux de secrets et les adresses. Il les envoie par restic dans un bucket S3, hors de la machine, chiffrés par la clé de l'OS, tirée à sa création. Chaque nuit, un timer sauvegarde chaque OS qui a une destination, et garde 7 jours, 4 semaines et 12 mois. Sans destination, rien n'est sauvegardé, et `etat` le dit.
+
+```bash
+echo "$IDENTIFIANT
+$SECRET" | ssh deploiement@<machine> monos sauvegarde poser s3:https://s3.exemple.ch/sauvegardes/monos
+ssh -t deploiement@<machine> monos sauvegarde poser s3:https://s3.exemple.ch/sauvegardes/monos   # les accès se tapent masqués
+ssh deploiement@<machine> monos sauvegarde cle        # la clé qui chiffre les sauvegardes, pour le coffre de l'entreprise
+ssh deploiement@<machine> monos sauvegarder           # une sauvegarde, tout de suite
+ssh deploiement@<machine> monos sauvegarde            # la destination, la dernière sauvegarde, les instantanés
+ssh deploiement@<machine> monos restaurer             # la dernière sauvegarde ; ou restaurer <instantané>
+```
+
+- **`sauvegarde poser`** crée le dépôt restic s'il n'existe pas, et vérifie que la clé de l'OS ouvre celui qui existe.
+- **`restaurer`** remplit d'abord une base à côté, l'OS tournant encore : une copie illisible le laisse tel qu'il était. Puis il arrête l'OS, remplace sa base, remet `donnees`, les secrets et les adresses, joue `avant` et redémarre la version en service. Ce qui a été écrit depuis la sauvegarde est perdu.
+- **Restaurer sur une autre machine** est aussi le geste qui déplace un OS. La machine qui le reçoit a le même Postgres, ou un plus récent :
+
+```bash
+ssh deploiement@<neuve> monos creer
+ssh deploiement@<ancienne> monos sauvegarde cle | ssh deploiement@<neuve> monos sauvegarde cle poser
+echo "$IDENTIFIANT
+$SECRET" | ssh deploiement@<neuve> monos sauvegarde poser s3:https://s3.exemple.ch/sauvegardes/monos
+ssh deploiement@<neuve> monos restaurer
+git push deploiement@<neuve>:monos main
+```
+
+Ses adresses répondent sur la machine neuve quand leur DNS y mène.
+
+## L'état et la surveillance
+
+`etat` vérifie, sans rien changer, que chaque OS tourne et répond à chacune de ses adresses, appelée depuis la machine par Caddy et son certificat, et que son nom mène à la machine ; que sa sauvegarde a moins de 26 heures ; que la mémoire disponible dépasse 500 Mo et que le disque est utilisé à moins de 80 %. Il dit ses aperçus sans les compter : un aperçu en panne n'alerte personne. `<os> etat` ne regarde qu'un OS.
+
+Toutes les cinq minutes, si la machine va bien, elle appelle l'adresse de surveillance ; sinon elle se tait, et le service de surveillance avertit. Une machine morte se tait aussi. Tout service qui attend un appel HTTP convient, Healthchecks.io par exemple :
+
+```bash
+ssh -t deploiement@<machine> surveillance poser       # l'adresse se tape masquée : qui la connaît peut faire croire que tout va bien
+ssh deploiement@<machine> surveillance retirer
+```
+
+`erreurs` montre ce que le programme d'un OS écrit sur sa sortie d'erreur, et ce que systemd dit de ses pannes, sur les dernières 24 heures.
+
 ## Les aperçus
 
 Un aperçu est l'OS d'une branche, servi à côté de l'OS, pour la voir avant de la fusionner :
@@ -109,11 +154,11 @@ Un aperçu est l'OS d'une branche, servi à côté de l'OS, pour la voir avant d
 
 Chaque clé autorisée sur le compte `deploiement` porte sa commande forcée, avec un niveau et une portée :
 
-- **livrer** pousse, et ouvre ou ferme un aperçu ; **tenir** joue tous les gestes ;
-- une clé vaut pour toute la machine, ou pour un seul OS ; seule une clé qui tient la machine crée un OS et autorise une clé pour toute la machine ;
+- **livrer** pousse, ouvre ou ferme un aperçu, et lit l'état et les erreurs ; **tenir** joue tous les gestes ;
+- une clé vaut pour toute la machine, ou pour un seul OS ; `etat` sans OS demande une clé qui vaut pour toute la machine ; seule une clé qui tient la machine crée un OS, pose la surveillance et autorise une clé pour toute la machine ;
 - la machine garde toujours une clé qui la tient : la dernière ne se retire pas.
 
-La clé donnée à l'installation tient la machine. Une clé qui livre, celle d'un robot d'intégration continue, ne lit ni ne pose aucun secret.
+La clé donnée à l'installation tient la machine. Une clé qui livre, celle d'un robot d'intégration continue, ne lit ni ne pose aucun secret, et ne touche pas aux sauvegardes.
 
 ## Sur la machine
 
@@ -126,9 +171,13 @@ La clé donnée à l'installation tient la machine. Une clé qui livre, celle d'
 /srv/deploiement/<os>/servi         le lien vers le dossier qu'elle sert, pour un OS qui sert un dossier
 /srv/deploiement/<os>/donnees       le dossier gardé d'une version à l'autre, que donnees relie dans chaque version
 /srv/deploiement/<os>/compte        le dossier du compte os-<os> : ses outils, installés par mise, et ses caches
-/etc/deploiement/<os>/              ses adresses, son port, ses secrets, l'historique de ses mises en service
+/etc/deploiement/<os>/              ses adresses, son port, ses secrets, l'historique de ses mises en service, sa clé
+                                    et sa destination de sauvegarde, que seul root lit, et l'heure de la dernière
 /etc/caddy/deploiement/<os>.caddy   ses adresses dans Caddy
 deploiement-<os>.service            le programme systemd d'un OS qui se lance
+/etc/deploiement/surveillance       l'adresse de surveillance, que seul root lit
+deploiement-sauvegarde.timer        la sauvegarde de chaque nuit, entre 2 h et 4 h
+deploiement-surveillance.timer      le signal, toutes les cinq minutes
 
 /srv/deploiement/<os>/apercus/<aperçu>      les versions d'un aperçu, et chaud/ pour un aperçu à chaud
 /srv/deploiement/<os>/compte-apercus        le dossier du compte ap-<os>

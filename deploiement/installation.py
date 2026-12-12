@@ -1,7 +1,7 @@
 """L'installation de l'outil sur une machine Ubuntu, depuis une copie Git de ce dépôt dans /opt/deploiement :
   sudo git clone https://<adresse de ce dépôt> /opt/deploiement
   sudo /opt/deploiement/bin/deploiement installer "ssh-ed25519 AAAA… manu"
-Elle pose Caddy, Postgres et mise quand ils manquent. Rejouée, elle remet chaque chose en place sans rien perdre. La
+Elle pose Caddy, Postgres, restic et mise quand ils manquent, et les timers de la sauvegarde et de la surveillance. Rejouée, elle remet chaque chose en place sans rien perdre. La
 clé donnée tient la machine.
 """
 
@@ -11,7 +11,7 @@ import stat
 import subprocess
 from pathlib import Path
 
-from deploiement import Refus, cles, machine
+from deploiement import Refus, cles, machine, sauvegardes
 
 # Les dépôts de paquets des éditeurs : leur clé, et la ligne de leur dépôt, où {cle} et {arch} se remplacent.
 DEPOTS = {
@@ -20,6 +20,14 @@ DEPOTS = {
     "mise": ("https://mise.jdx.dev/gpg-key.pub", "deb [signed-by={cle} arch={arch}] https://mise.jdx.dev/deb stable main"),
 }
 IMPORT_CADDY = f"import {machine.CADDY}/*.caddy"
+# Le dépôt de paquets du projet PostgreSQL, que pose le script de postgresql-common.
+PGDG = "/etc/apt/sources.list.d/pgdg.list"
+# Les timers de l'outil : leur nom, la sous-commande qu'ils jouent, ce qu'elle fait, et quand.
+TIMERS = (
+    ("sauvegarde", "sauvegarder", "La sauvegarde de chaque nuit des OS de la machine",
+     "OnCalendar=*-*-* 02:00\nRandomizedDelaySec=2h\nPersistent=true"),
+    ("surveillance", "surveiller", "Le signal de surveillance de la machine", "OnBootSec=2min\nOnUnitActiveSec=5min"),
+)
 
 
 def installer(cle: str | None) -> None:
@@ -28,9 +36,16 @@ def installer(cle: str | None) -> None:
     for paquet in DEPOTS:
         if shutil.which(paquet) is None:
             installer_par_son_depot(paquet)
-    # Postgres, celui d'Ubuntu, quand la machine n'en a pas.
-    if shutil.which("pg_lsclusters") is None:
+    # Postgres, par le dépôt du projet PostgreSQL : sa dernière version lit la copie d'une base de toute version plus
+    # ancienne, si bien qu'un OS se restaure d'une machine à l'autre.
+    if shutil.which("pg_lsclusters") is None or not Path(PGDG).exists():
+        apt("install", "-y", "-q", "postgresql-common")
+        subprocess.run(["/usr/share/postgresql-common/pgdg/apt.postgresql.org.sh", "-y"], check=True)
+    if not list(Path("/etc/postgresql").glob("*/main")):
         apt("install", "-y", "-q", "postgresql")
+    # restic, celui d'Ubuntu.
+    if shutil.which("restic") is None:
+        apt("install", "-y", "-q", "restic")
     if not machine.compte_existe(machine.COMPTE):
         # Le shell du compte joue la commande forcée de chaque clé ; aucune clé n'en a d'autre.
         machine.jouer(["useradd", "--system", "--user-group", "--no-create-home", "--home-dir", machine.DOSSIERS,
@@ -40,9 +55,12 @@ def installer(cle: str | None) -> None:
         dossier.mkdir(mode=0o755, exist_ok=True)
         dossier.chmod(0o755)
     machine.CLES.touch(mode=0o644, exist_ok=True)
-    # Les réglages de chaque OS se lisent par le compte deploiement, ses crochets et ses aperçus.
+    # Les réglages de chaque OS se lisent par le compte deploiement, ses crochets et ses aperçus ; chaque OS a sa clé
+    # de sauvegarde.
     for os_ in machine.tous_les_os():
         (machine.REGLAGES / os_).chmod(0o755)
+        sauvegardes.tirer_la_cle(os_)
+    poser_les_timers()
     # Le compte deploiement passe en root par ce seul programme, pour un geste ou une mise en service, que le
     # programme vérifie.
     regle = "".join(f"{machine.COMPTE} ALL=(root) NOPASSWD: {machine.PROGRAMME} {sous_commande} *\n"
@@ -60,6 +78,33 @@ def installer(cle: str | None) -> None:
         autoriser(cle)
     version = machine.jouer(["git", "-C", machine.CODE, "describe", "--always", "--dirty"]).stdout.strip()
     print(f"L'outil de déploiement est installé, à la version {version}. Les gestes : ssh deploiement@<machine> aide")
+
+
+def poser_les_timers() -> None:
+    """La sauvegarde de chaque nuit, et la surveillance toutes les cinq minutes."""
+    for nom, commande, description, quand in TIMERS:
+        unite = Path("/etc/systemd/system") / f"deploiement-{nom}"
+        machine.ecrire(unite.with_suffix(".service"), f"""[Unit]
+Description={description}
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={machine.PROGRAMME} {commande}
+""")
+        machine.ecrire(unite.with_suffix(".timer"), f"""[Unit]
+Description={description}
+
+[Timer]
+{quand}
+
+[Install]
+WantedBy=timers.target
+""")
+    machine.jouer(["systemctl", "daemon-reload"])
+    for nom, *_ in TIMERS:
+        machine.jouer(["systemctl", "enable", "-q", "--now", f"deploiement-{nom}.timer"])
 
 
 def verifier_le_code() -> None:

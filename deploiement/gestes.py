@@ -3,7 +3,7 @@
 import getpass
 import sys
 
-from deploiement import Refus, apercus, caddy, cles, machine, mise_en_service, noms, service
+from deploiement import Refus, apercus, caddy, cles, etat, machine, mise_en_service, noms, sauvegardes, service
 from deploiement.machine import Instance
 
 AIDE = """Les gestes, par ssh deploiement@<machine> :
@@ -22,8 +22,20 @@ AIDE = """Les gestes, par ssh deploiement@<machine> :
   <os> apercu fermer <branche>             ferme l'aperçu et efface sa base ; une branche effacée ferme le sien
   <os> revenir [--avec-la-base]            remet la version précédente, sans la reconstruire ; avec la base, celle
                                            d'avant sa bascule, et ce qui y a été écrit depuis est perdu
-  [<os>] cle autoriser livrer|tenir <clé>  autorise une clé SSH, pour un OS ou toute la machine : livrer pousse et
-                                           ouvre des aperçus, tenir joue tout
+  <os> sauvegarde [lister]                 la destination, la dernière sauvegarde et les instantanés
+  <os> sauvegarde poser <dépôt>            pose le dépôt restic de l'OS, s3:https://<hôte>/<bucket>/<chemin> ; ses
+                                           accès se tapent masqués (ssh -t), ou arrivent sur deux lignes
+  <os> sauvegarde cle [poser]              montre la clé qui chiffre les sauvegardes, pour le coffre ; ou pose celle
+                                           du coffre, pour restaurer sur une autre machine
+  <os> sauvegarder                         sauvegarde l'OS tout de suite ; un timer le fait chaque nuit
+  <os> restaurer [<instantané>]            remet la base, donnees, les secrets et les adresses de la dernière
+                                           sauvegarde, ou d'un instantané ; ce qui a été écrit depuis est perdu
+  [<os>] etat                              l'état de chaque OS, ou d'un seul, et de la machine
+  <os> erreurs [<branche>]                 les erreurs des dernières 24 heures de l'OS, ou de l'aperçu d'une branche
+  surveillance poser|retirer               l'adresse qu'appelle la machine toutes les cinq minutes quand elle va
+                                           bien ; elle se tape masquée (ssh -t), ou arrive sur l'entrée standard
+  [<os>] cle autoriser livrer|tenir <clé>  autorise une clé SSH, pour un OS ou toute la machine : livrer pousse,
+                                           ouvre des aperçus et lit l'état et les erreurs ; tenir joue tout
   [<os>] cle lister                        les clés, leur empreinte, leur niveau et leur portée
   [<os>] cle retirer <empreinte>           retire une clé
 
@@ -52,6 +64,7 @@ def creer(os_: str) -> None:
         machine.en_compte(machine.COMPTE, ["git", "-C", depot, "config", "core.hooksPath", machine.CROCHETS])
         machine.en_compte(machine.COMPTE, ["git", "-C", depot, "config", "receive.fsckObjects", "true"])
     machine.preparer(Instance(os_))
+    sauvegardes.tirer_la_cle(os_)
     print(f"L'OS {os_} est créé. Il se met en service par un push :")
     print(f"  git push deploiement@<machine>:{os_} main")
     print(f"Ses adresses se posent par : ssh deploiement@<machine> {os_} adresse poser <domaine>")
@@ -166,11 +179,24 @@ def jouer(os_: str | None, geste: str, mots: list[str]) -> None:
     if geste == "aide":
         return aide()
     machine.exiger_root()
+    match os_, geste:
+        case None, "cle":
+            return cles.jouer(None, mots)
+        case None, "etat" if not mots:
+            return etat.etat(None)
+        case None, "surveillance":
+            return etat.surveillance(mots)
+        case _, "creer" if os_ and not mots:
+            return creer(os_)
     if os_ is None:
-        return cles.jouer(None, mots)
-    if geste == "creer" and not mots:
-        return creer(os_)
+        raise Refus(f"Geste inconnu : {geste} {' '.join(mots)}. Les gestes : ssh deploiement@<machine> aide")
     machine.exiger(os_)
+    # Lire l'état n'attend pas qu'un push finisse.
+    match geste, mots:
+        case "etat", []:
+            return etat.etat(os_)
+        case "erreurs", _:
+            return etat.erreurs(os_, mots)
     with machine.verrou(os_):
         match geste, mots:
             case "adresse", _:
@@ -181,6 +207,12 @@ def jouer(os_: str | None, geste: str, mots: list[str]) -> None:
                 return apercu(os_, mots)
             case "cle", _:
                 return cles.jouer(os_, mots)
+            case "sauvegarde", _:
+                return sauvegardes.jouer(os_, mots)
+            case "sauvegarder", []:
+                return sauvegardes.sauvegarder(os_)
+            case "restaurer", ([] | [_]):
+                return sauvegardes.restaurer(os_, mots[0] if mots else "latest")
             case "revenir", ([] | ["--avec-la-base"]):
                 return mise_en_service.revenir(Instance(os_), avec_la_base=bool(mots))
     raise Refus(f"Geste inconnu : {geste} {' '.join(mots)}. Les gestes : ssh deploiement@<machine> aide")

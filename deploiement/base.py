@@ -34,16 +34,23 @@ def verifier_le_nom(instance: Instance) -> None:
         raise Refus(f"Le nom {instance.apercu} est trop long pour la base d'un aperçu de l'OS {instance.os}.")
 
 
-def creer(instance: Instance) -> bool:
-    """Le rôle et la base de l'instance, s'ils manquent. Rend vrai si la base naît."""
+def creer(instance: Instance, nom: str | None = None) -> bool:
+    """Le rôle et la base de l'instance, ou une autre base à son compte, s'ils manquent. Rend vrai si la base naît."""
     verifier_le_nom(instance)
+    nom = nom or instance.base
     if sql(f"select 1 from pg_roles where rolname = '{instance.compte}'").strip() != "1":
         sql(f'create role "{instance.compte}" login')
-    if existe(instance.base):
+    if existe(nom):
         return False
-    sql(f'create database "{instance.base}" owner "{instance.compte}"')
-    sql(f'revoke connect on database "{instance.base}" from public')
+    sql(f'create database "{nom}" owner "{instance.compte}"')
+    sql(f'revoke connect on database "{nom}" from public')
     return True
+
+
+def remplacer(instance: Instance, nom: str) -> None:
+    """La base de l'instance devient celle qui porte ce nom ; l'ancienne s'efface."""
+    sql(f'drop database if exists "{instance.base}" with (force)')
+    sql(f'alter database "{nom}" rename to "{instance.base}"')
 
 
 def copier(instance: Instance, commit: str) -> None:

@@ -30,6 +30,7 @@ Wants=network-online.target
 User={nom}
 Group={nom}
 ExecStart={lancer}
+SyslogIdentifier={instance.nom}
 Restart=on-failure
 RestartSec=2
 NoNewPrivileges=yes

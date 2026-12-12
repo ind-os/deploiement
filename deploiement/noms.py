@@ -19,7 +19,12 @@ CLE_PUBLIQUE = re.compile(
 
 
 # Les mots qu'une demande prend pour des gestes de la machine, et non pour un OS.
-GESTES_DE_LA_MACHINE = {"aide", "cle"}
+GESTES_DE_LA_MACHINE = {"aide", "cle", "etat", "surveillance"}
+# Un dépôt restic dans un bucket S3 : s3:https://<hôte>/<bucket>[/<chemin>].
+DEPOT_S3 = re.compile(r"s3:https://[a-z0-9.-]+(?::[0-9]+)?/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
+URL = re.compile(r"https://[a-z0-9.-]+(?::[0-9]+)?(?:/[A-Za-z0-9._~%/-]*)?")
+ACCES = re.compile(r"[\x21-\x7e]{1,200}")
+INSTANTANE = re.compile(r"latest|[0-9a-f]{8,64}")
 # Un nom de branche, tel que Git le permet dans une ref, sans espace ni caractère de contrôle.
 BRANCHE = re.compile(r"[A-Za-z0-9._/-]{1,200}")
 
@@ -80,4 +85,29 @@ def cle_publique(texte: str) -> str:
     texte = texte.strip()
     if not CLE_PUBLIQUE.fullmatch(texte):
         raise Refus("Clé illisible. Attendu : une clé publique SSH sur une ligne, ssh-ed25519 AAAA… commentaire.")
+    return texte
+
+
+def depot_s3(texte: str) -> str:
+    if not DEPOT_S3.fullmatch(texte):
+        raise Refus(f"Dépôt illisible : {texte!r}. Attendu : s3:https://<hôte>/<bucket>/<chemin>.")
+    return texte
+
+
+def url(texte: str) -> str:
+    if not URL.fullmatch(texte):
+        raise Refus("Adresse illisible. Attendu : https://<hôte>/<chemin>.")
+    return texte
+
+
+def acces(texte: str) -> str:
+    """Un identifiant ou un secret d'accès : des caractères imprimables, sans espace."""
+    if not ACCES.fullmatch(texte):
+        raise Refus("Accès illisible : des caractères imprimables, sans espace, sur une ligne.")
+    return texte
+
+
+def instantane(texte: str) -> str:
+    if not INSTANTANE.fullmatch(texte):
+        raise Refus(f"Instantané illisible : {texte!r}. Attendu : son identifiant, que sauvegarde lister donne.")
     return texte
