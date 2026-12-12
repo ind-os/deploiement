@@ -31,3 +31,20 @@ class Droits(unittest.TestCase):
         for niveau, portee in (("tenir", "page"), ("livrer", "")):
             with self.assertRaises(Refus):
                 autoriser(niveau, portee, None, "cle")
+
+    def test_qui_livre_lit_l_etat_et_les_erreurs(self):
+        autoriser("livrer", "", None, "etat")
+        autoriser("livrer", "page", "page", "etat")
+        autoriser("livrer", "page", "page", "erreurs")
+        with self.assertRaises(Refus):
+            autoriser("livrer", "page", None, "etat")
+
+    def test_les_sauvegardes_et_la_surveillance_demandent_de_tenir(self):
+        autoriser("tenir", "page", "page", "sauvegarde")
+        autoriser("tenir", "", None, "surveillance")
+        for geste in ("sauvegarde", "sauvegarder", "restaurer"):
+            with self.assertRaises(Refus, msg=geste):
+                autoriser("livrer", "", "page", geste)
+        for niveau, portee in (("tenir", "page"), ("livrer", "")):
+            with self.assertRaises(Refus):
+                autoriser(niveau, portee, None, "surveillance")

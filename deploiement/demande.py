@@ -1,6 +1,6 @@
 """Ce qu'une connexion SSH demande, lu dans la commande que le client envoie :
   aide, ou rien                       les gestes
-  cle <mot>…                          un geste sur les clés de la machine
+  cle|etat|surveillance <mot>…       un geste sur la machine
   <os> <geste> [<mot>…]               un geste sur un OS
   git-receive-pack '<os>'             un push : git push deploiement@<machine>:<os> main
 """
@@ -25,8 +25,8 @@ def lire(commande: str) -> Demande:
         raise Refus("Demande illisible.") from None
     if not mots or mots == ["aide"]:
         return Demande("aide")
-    if mots[0] == "cle":
-        return Demande("cle", None, mots[1:])
+    if mots[0] in noms.GESTES_DE_LA_MACHINE:
+        return Demande(mots[0], None, mots[1:])
     if mots[0] == "git-receive-pack" and len(mots) == 2:
         chemin = mots[1].strip("/").removesuffix(".git")
         return Demande("pousser", noms.nom_os(chemin))

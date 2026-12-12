@@ -57,3 +57,21 @@ class Noms(unittest.TestCase):
                         'ssh-ed25519 AAAA a"b'):
             with self.assertRaises(Refus, msg=mauvais):
                 noms.cle_publique(mauvais)
+
+    def test_depot_s3(self):
+        self.assertEqual(noms.depot_s3("s3:https://s3.exemple.ch/sauvegardes/page"), "s3:https://s3.exemple.ch/sauvegardes/page")
+        for texte in ("s3:http://s3.exemple.ch/b", "s3:https://s3.exemple.ch/", "sftp:moi@nas:/b", "s3:https://h/b/../c x"):
+            with self.assertRaises(Refus, msg=texte):
+                noms.depot_s3(texte)
+
+    def test_url(self):
+        noms.url("https://hc-ping.com/0f3c-11aa")
+        for texte in ("http://hc-ping.com/x", "https://hc-ping.com/x y", "https://hc-ping.com/x?y=1"):
+            with self.assertRaises(Refus, msg=texte):
+                noms.url(texte)
+
+    def test_instantane(self):
+        noms.instantane("latest")
+        noms.instantane("4a1b2c3d")
+        with self.assertRaises(Refus):
+            noms.instantane("--target=/")

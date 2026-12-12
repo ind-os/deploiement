@@ -10,13 +10,18 @@
   suivre <os> <aperçu> <commit>       root, par recu : met à jour sur place un aperçu à chaud
   lancer <os> [<aperçu>]              sous le compte de l'instance, par systemd : lance la version en service, ou dev
                                       dans le dossier d'un aperçu à chaud
+  sauvegarder                         root, par le timer de chaque nuit : sauvegarde chaque OS qui a une destination
+  surveiller                          root, par le timer des cinq minutes : appelle l'adresse de surveillance si la
+                                      machine va bien
 """
 
 import os
+import signal
 import subprocess
 import sys
 
-from deploiement import Refus, apercus, demande, droits, gestes, installation, machine, mise_en_service, noms, os_toml
+from deploiement import (Refus, apercus, demande, droits, etat, gestes, installation, machine, mise_en_service, noms,
+                         os_toml, sauvegardes)
 from deploiement.machine import Instance
 
 
@@ -41,6 +46,12 @@ def principal(arguments: list[str]) -> int:
                 suivre(noms.nom_os(os_), apercu, noms.commit(commit))
             case ["lancer", os_, *apercu] if len(apercu) <= 1:
                 lancer(Instance(noms.nom_os(os_), *apercu))
+            case ["sauvegarder"]:
+                machine.exiger_root()
+                sauvegardes.sauvegarder_tout()
+            case ["surveiller"]:
+                machine.exiger_root()
+                etat.surveiller()
             case _:
                 raise Refus(__doc__)
     except Refus as refus:
@@ -98,4 +109,18 @@ def lancer(instance: Instance) -> None:
     dossier = instance.chaud if a_chaud else (instance.dossier / "courante").resolve()
     regles = os_toml.lire((dossier / "os.toml").read_text())
     os.chdir(dossier)
-    os.execvpe("mise", machine.par_mise(regles["dev" if a_chaud else "lancer"]), machine.environnement(instance, regles))
+    sys.exit(relayer(machine.par_mise(regles["dev" if a_chaud else "lancer"]), machine.environnement(instance, regles)))
+
+
+def relayer(commande: list[str], env: dict[str, str]) -> int:
+    """Joue la commande et relaie sa sortie d'erreur ligne à ligne, préfixée de <4> : le journal de systemd range
+    chacune de ces lignes en avertissement, que erreurs lit. Le signal d'arrêt passe à la commande."""
+    programme = subprocess.Popen(commande, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    signal.signal(signal.SIGTERM, lambda *_: programme.terminate())
+    signal.signal(signal.SIGINT, lambda *_: programme.send_signal(signal.SIGINT))
+    for ligne in programme.stderr:
+        sys.stderr.buffer.write(b"<4>" + ligne)
+        sys.stderr.buffer.flush()
+    code = programme.wait()
+    # Un arrêt demandé finit bien ; un autre signal se dit comme le shell le dit.
+    return 0 if code == -signal.SIGTERM else 128 - code if code < 0 else code
