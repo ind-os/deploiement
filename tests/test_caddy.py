@@ -15,5 +15,12 @@ class Configuration(unittest.TestCase):
         texte = configuration("monos", {"": "monos.exemple.ch"}, None, 5002)
         self.assertIn("monos.exemple.ch {\n\treverse_proxy 127.0.0.1:5002\n}", texte)
 
+    def test_un_apercu_a_chaud(self):
+        texte = configuration("monos--essai", {"": "essai.ap.exemple.ch"}, None, 5003, "c1e")
+        bloc = texte[texte.index("essai.ap.exemple.ch {"):]
+        self.assertIn("@cle query cle=c1e", bloc)
+        self.assertIn("respond @sans_cle 403", bloc)
+        self.assertLess(bloc.index("respond @sans_cle 403"), bloc.index("reverse_proxy 127.0.0.1:5003"))
+
     def test_sans_adresse(self):
         self.assertNotIn("{", configuration("page", {}, None, 5001))

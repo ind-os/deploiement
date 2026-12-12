@@ -18,10 +18,33 @@ CLE_PUBLIQUE = re.compile(
 )
 
 
+# Les mots qu'une demande prend pour des gestes de la machine, et non pour un OS.
+GESTES_DE_LA_MACHINE = {"aide", "cle"}
+# Un nom de branche, tel que Git le permet dans une ref, sans espace ni caractère de contrôle.
+BRANCHE = re.compile(r"[A-Za-z0-9._/-]{1,200}")
+
+
 def nom_os(texte: str) -> str:
     if len(texte) > 28 or not NOM_OS.fullmatch(texte):
         raise Refus(f"Nom d'OS illisible : {texte!r}. Attendu : des minuscules, des chiffres et des tirets, 28 au plus.")
+    if texte in GESTES_DE_LA_MACHINE:
+        raise Refus(f"{texte} est un geste de la machine : il ne nomme pas un OS.")
     return texte
+
+
+def branche(texte: str) -> str:
+    if not BRANCHE.fullmatch(texte) or ".." in texte or texte.startswith(("-", "/")) or texte.endswith((".lock", "/")):
+        raise Refus(f"Nom de branche illisible : {texte!r}.")
+    return texte
+
+
+def slug(branche_: str) -> str:
+    """Le nom d'aperçu d'une branche, qui sert dans son adresse : en minuscules, tout autre caractère qu'une lettre ou
+    un chiffre devient un tiret. claude/ajout-agenda donne claude-ajout-agenda."""
+    resultat = re.sub(r"[^a-z0-9]+", "-", branche(branche_).lower()).strip("-")
+    if not resultat:
+        raise Refus(f"La branche {branche_} ne donne aucun nom d'aperçu.")
+    return resultat
 
 
 def domaine(texte: str) -> str:

@@ -38,9 +38,9 @@ Une page HTML seule tient en une ligne : `servir = "."`. Un dossier servi qui co
 **L'environnement de l'OS** porte, pour chacune de ses commandes :
 
 - `PORT`, le port de l'OS, le même d'une version à l'autre ;
-- `DATABASE_URL`, quand il veut une base : `postgresql://os-<os>@%2Fvar%2Frun%2Fpostgresql/os-<os>`, sans aucun secret ;
+- `DATABASE_URL`, quand il veut une base : `postgresql://os-<os>@%2Fvar%2Frun%2Fpostgresql/os-<os>`, sans aucun secret ; celle d'un aperçu vise sa base à lui ;
 - `ADDRESSES`, l'origine de chaque adresse en paires `nom=https://domaine` séparées par des virgules ; l'origine seule pour un OS à une seule adresse, sans nom ;
-- ses secrets ;
+- ses secrets : ceux du service, ou ceux des aperçus pour un aperçu ;
 - `HOME`, `USER`, `PATH` et `LANG`.
 
 ## Les gestes
@@ -56,6 +56,15 @@ ssh -t deploiement@<machine> monos secret poser SMTP_MOT_DE_PASSE   # la valeur 
 echo "$VALEUR" | ssh deploiement@<machine> monos secret poser SMTP_MOT_DE_PASSE
 ssh deploiement@<machine> monos secret lister                       # les noms, jamais les valeurs
 ssh deploiement@<machine> monos secret retirer SMTP_MOT_DE_PASSE
+ssh deploiement@<machine> monos adresse poser --apercus apercus.exemple.ch  # le domaine des aperçus
+echo "$VALEUR" | ssh deploiement@<machine> monos secret poser --apercus SMTP_MOT_DE_PASSE
+ssh deploiement@<machine> monos apercu ouvrir ma-branche            # l'OS de la branche, construit
+ssh deploiement@<machine> monos apercu ouvrir ma-branche --a-chaud  # le même, à chaud
+ssh deploiement@<machine> monos apercu fermer ma-branche
+ssh deploiement@<machine> cle autoriser livrer "ssh-ed25519 AAAA… robot"   # pour toute la machine
+ssh deploiement@<machine> monos cle autoriser tenir "ssh-ed25519 AAAA… alice"  # pour monos seul
+ssh deploiement@<machine> cle lister                                # empreinte, niveau et portée de chaque clé
+ssh deploiement@<machine> cle retirer SHA256:…
 ssh deploiement@<machine> monos revenir                             # la version précédente, sans la reconstruire
 ssh deploiement@<machine> monos revenir --avec-la-base              # avec la base d'avant sa bascule
 ```
@@ -63,6 +72,7 @@ ssh deploiement@<machine> monos revenir --avec-la-base              # avec la ba
 - **Un nom d'OS** est fait de minuscules, de chiffres et de tirets, 28 au plus.
 - **Une adresse** n'appartient qu'à un seul OS de la machine. Un OS dont `os.toml` nomme ses adresses ne pose que ces noms. Poser une adresse relance l'OS.
 - **Un secret** est un nom en majuscules et une valeur sur une ligne. Poser ou retirer un secret relance l'OS. Les noms que l'outil donne, `PORT`, `DATABASE_URL`, `ADDRESSES` et les autres, ne se posent pas.
+- **Deux jeux de secrets** vivent côte à côte : celui du service, et celui des aperçus, que `--apercus` désigne. Un aperçu ne lit jamais les secrets du service. Poser ou retirer un secret des aperçus relance chacun.
 - **`revenir --avec-la-base`** perd ce qui a été écrit dans la base depuis la bascule. La branche `main` de la machine revient au commit remis.
 
 ## Mettre en service
@@ -84,14 +94,26 @@ Un OS qui sert un dossier bascule sans arrêt. La branche `main` de la machine n
 
 Un OS qui dit `base = "postgres"` a sa base, `os-<os>`, créée au premier push. Son rôle Postgres porte le nom de son compte Unix, en est le seul propriétaire, et y entre par le socket de la machine, sans mot de passe. Aucun autre OS ne s'y connecte. Le schéma et les migrations restent à l'OS : `avant`, ou son démarrage.
 
+## Les aperçus
+
+Un aperçu est l'OS d'une branche, servi à côté de l'OS, pour la voir avant de la fusionner :
+
+- **Son adresse** naît sous le domaine des aperçus de l'OS, que `adresse poser --apercus` pose : `ma-branche.apercus.exemple.ch`, ou `ma-branche.site.apercus.exemple.ch` pour l'adresse `site` d'un OS qui nomme les siennes. Le DNS de ce domaine mène tous ses sous-domaines à la machine.
+- **Son nom** est celui de la branche, en minuscules, chaque autre caractère devenu un tiret : `Fix/Envoi_2` donne `fix-envoi-2`. Deux branches qui donnent le même nom ne s'ouvrent pas ensemble.
+- **Sa base** naît vide à l'ouverture, et `demo` la remplit. Les aperçus d'un OS tournent sous un compte à eux, `ap-<os>`, qui n'entre ni dans la base ni dans les secrets du service.
+- **Il suit chaque push de sa branche** : un aperçu construit bascule comme l'OS, et un push refusé le laisse tel qu'il tournait. Effacer la branche sur la machine ferme son aperçu.
+
+**Un aperçu à chaud** tourne par `dev`, dans un dossier que chaque push met à jour sur place : les fichiers de la branche y entrent, ceux qu'elle ne porte plus en sortent, et seul un fichier au contenu changé s'écrit, si bien que `dev` recharge la page en une seconde. Ce que la branche ne suit pas, comme les dépendances installées, reste. `construire` s'y joue à l'ouverture. Seul le lien que donne `apercu ouvrir --a-chaud`, porteur de sa clé, l'ouvre ; il pose un cookie, et sans lui l'aperçu répond 403. Ouvrir l'aperçu sans `--a-chaud` le remet construit.
+
 ## Les clés
 
 Chaque clé autorisée sur le compte `deploiement` porte sa commande forcée, avec un niveau et une portée :
 
-- **tenir** joue tous les gestes ; **livrer** pousse ;
-- une clé vaut pour toute la machine, ou pour un seul OS ; seule une clé qui tient la machine crée un OS.
+- **livrer** pousse, et ouvre ou ferme un aperçu ; **tenir** joue tous les gestes ;
+- une clé vaut pour toute la machine, ou pour un seul OS ; seule une clé qui tient la machine crée un OS et autorise une clé pour toute la machine ;
+- la machine garde toujours une clé qui la tient : la dernière ne se retire pas.
 
-La clé donnée à l'installation tient la machine.
+La clé donnée à l'installation tient la machine. Une clé qui livre, celle d'un robot d'intégration continue, ne lit ni ne pose aucun secret.
 
 ## Sur la machine
 
@@ -107,9 +129,16 @@ La clé donnée à l'installation tient la machine.
 /etc/deploiement/<os>/              ses adresses, son port, ses secrets, l'historique de ses mises en service
 /etc/caddy/deploiement/<os>.caddy   ses adresses dans Caddy
 deploiement-<os>.service            le programme systemd d'un OS qui se lance
+
+/srv/deploiement/<os>/apercus/<aperçu>      les versions d'un aperçu, et chaud/ pour un aperçu à chaud
+/srv/deploiement/<os>/compte-apercus        le dossier du compte ap-<os>
+/etc/deploiement/<os>/secrets-apercus       les secrets des aperçus
+/etc/deploiement/<os>/apercus/<aperçu>/     sa branche, son port, son historique, et la clé d'un aperçu à chaud
+/etc/caddy/deploiement/<os>--<aperçu>.caddy ses adresses dans Caddy
+deploiement-<os>--<aperçu>.service          son programme systemd
 ```
 
-Chaque OS a son compte Unix, `os-<os>`, sous lequel se lit, se construit et tourne tout ce qui vient de son dépôt. Son fichier de secrets n'est lisible que par root et par lui. Le compte `deploiement` reçoit les push et passe en root par le seul programme de l'outil, pour un geste ou une mise en service, qu'il vérifie à nouveau.
+Chaque OS a son compte Unix, `os-<os>`, sous lequel se lit, se construit et tourne tout ce qui vient de son dépôt. Son fichier de secrets n'est lisible que par root et par lui ; celui des aperçus, que par root et `ap-<os>`. Le compte `deploiement` reçoit les push et passe en root par le seul programme de l'outil, pour un geste ou une mise en service, qu'il vérifie à nouveau.
 
 ## Développer l'outil
 

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Le crochet post-receive de chaque dépôt nu : un aperçu à chaud suit sa branche sur place, et une branche effacée ferme
+# son aperçu.
+exec "$(dirname "$(readlink -f "$0")")/../bin/deploiement" recu

@@ -1,57 +1,78 @@
-"""La base Postgres d'un OS qui dit base = "postgres". Elle porte le nom de son compte, et son rôle, du même nom,
-en est le seul propriétaire ; il y entre par le socket de la machine, sans mot de passe. Aucun autre OS ne s'y
-connecte.
+"""La base Postgres d'une instance qui dit base = "postgres". Le rôle de l'instance porte le nom de son compte Unix ; il
+est le seul propriétaire de sa base et y entre par le socket de la machine, sans mot de passe. Aucun autre compte ne
+s'y connecte. La base d'un OS porte le nom de son compte, os-<os> ; celle d'un aperçu, ap-<os>.<aperçu>.
 
 Avant chaque mise en service, la base se copie sous le nom <base>.<commit>, celui de la version qu'elle servait :
 la copie la remet si la nouvelle version ne part pas, ou par revenir --avec-la-base.
 """
 
-from deploiement import machine
+from deploiement import Refus, machine
+from deploiement.machine import Instance
+
+# Postgres tronque un nom au-delà de 63 octets.
+LONGUEUR = 63
+COMMIT = 12
 
 
 def sql(requete: str) -> str:
     """Joue une requête sous le compte postgres, superutilisateur de la machine. Les noms qu'elle porte sont validés :
     ni guillemet, ni point-virgule."""
-    return machine.en_compte("postgres", ["psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", requete], cwd="/").stdout
+    commande = ["psql", "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-c", requete]
+    return machine.en_compte("postgres", commande, cwd="/").stdout
 
 
 def existe(nom: str) -> bool:
     return sql(f"select 1 from pg_database where datname = '{nom}'").strip() == "1"
 
 
-def nom_de_copie(os_: str, commit: str) -> str:
-    return f"{machine.compte(os_)}.{commit[:12]}"
+def nom_de_copie(instance: Instance, commit: str) -> str:
+    return f"{instance.base}.{commit[:COMMIT]}"
 
 
-def creer(os_: str) -> None:
-    """Le rôle et la base de l'OS, s'ils manquent."""
-    nom = machine.compte(os_)
-    if sql(f"select 1 from pg_roles where rolname = '{nom}'").strip() != "1":
-        sql(f'create role "{nom}" login')
-    if not existe(nom):
-        sql(f'create database "{nom}" owner "{nom}"')
-        sql(f'revoke connect on database "{nom}" from public')
+def verifier_le_nom(instance: Instance) -> None:
+    if len(instance.base) + 1 + COMMIT > LONGUEUR:
+        raise Refus(f"Le nom {instance.apercu} est trop long pour la base d'un aperçu de l'OS {instance.os}.")
 
 
-def copier(os_: str, commit: str) -> None:
+def creer(instance: Instance) -> bool:
+    """Le rôle et la base de l'instance, s'ils manquent. Rend vrai si la base naît."""
+    verifier_le_nom(instance)
+    if sql(f"select 1 from pg_roles where rolname = '{instance.compte}'").strip() != "1":
+        sql(f'create role "{instance.compte}" login')
+    if existe(instance.base):
+        return False
+    sql(f'create database "{instance.base}" owner "{instance.compte}"')
+    sql(f'revoke connect on database "{instance.base}" from public')
+    return True
+
+
+def copier(instance: Instance, commit: str) -> None:
     """Copie la base, que personne n'utilise, sous le nom de la version qu'elle servait."""
-    copie = nom_de_copie(os_, commit)
+    copie = nom_de_copie(instance, commit)
     sql(f'drop database if exists "{copie}"')
-    sql(f'create database "{copie}" template "{machine.compte(os_)}"')
+    sql(f'create database "{copie}" template "{instance.base}"')
     sql(f'revoke connect on database "{copie}" from public')
 
 
-def remettre(os_: str, commit: str) -> None:
+def remettre(instance: Instance, commit: str) -> None:
     """Remet la base telle que la copie de cette version l'a gardée ; ce qui y a été écrit depuis est perdu."""
-    nom = machine.compte(os_)
-    sql(f'drop database "{nom}" with (force)')
-    sql(f'create database "{nom}" template "{nom_de_copie(os_, commit)}" owner "{nom}"')
-    sql(f'revoke connect on database "{nom}" from public')
+    sql(f'drop database "{instance.base}" with (force)')
+    sql(f'create database "{instance.base}" template "{nom_de_copie(instance, commit)}" owner "{instance.compte}"')
+    sql(f'revoke connect on database "{instance.base}" from public')
 
 
-def elaguer_les_copies(os_: str, gardees: set[str]) -> None:
+def copies(instance: Instance) -> list[str]:
+    return sql(f"select datname from pg_database where starts_with(datname, '{instance.base}.')").split()
+
+
+def elaguer_les_copies(instance: Instance, gardees: set[str]) -> None:
     """Efface les copies des versions qui ne sont plus sur la machine."""
-    prefixe = f"{machine.compte(os_)}."
-    for copie in sql(f"select datname from pg_database where starts_with(datname, '{prefixe}')").split():
-        if copie.removeprefix(prefixe) not in {c[:12] for c in gardees}:
-            sql(f'drop database "{copie}"')
+    for copie in copies(instance):
+        if copie.removeprefix(f"{instance.base}.") not in {c[:COMMIT] for c in gardees}:
+            sql(f'drop database "{copie}" with (force)')
+
+
+def effacer(instance: Instance) -> None:
+    """Efface la base de l'instance et ses copies."""
+    for nom in [*copies(instance), instance.base]:
+        sql(f'drop database if exists "{nom}" with (force)')
