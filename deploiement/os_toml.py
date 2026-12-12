@@ -1,13 +1,24 @@
-"""Le fichier de l'OS, os.toml, à la racine de son dépôt : ce qu'il dit du code de l'OS."""
+"""Le fichier de l'OS, os.toml, à la racine de son dépôt : ce qu'il dit du code de l'OS. Tout y est facultatif, sauf
+lancer ou servir :
+
+  construire   la commande qui construit une version, dans son dossier
+  avant        la commande jouée avant chaque démarrage, une fois l'ancienne version arrêtée
+  lancer       la commande qui démarre l'OS ; il écoute sur $PORT
+  servir       à la place de lancer : un dossier du dépôt servi tel quel, sans programme
+  demo         la commande qui remplit la base vide d'un aperçu
+  dev          la commande du développement, à chaud
+  base         "postgres" : l'OS veut une base, nommée dans $DATABASE_URL
+  donnees      un dossier gardé d'une version à l'autre
+  adresses     le nom de chaque adresse d'un OS qui en a plusieurs
+"""
 
 import tomllib
 from pathlib import Path, PurePosixPath
 
-from deploiement import Refus
+from deploiement import Refus, noms
 
-CLES = {"construire", "avant", "lancer", "servir", "demo", "dev", "base", "donnees", "adresses"}
-# Ce que cette machine joue : un dossier servi tel quel.
-PRISES_EN_CHARGE = {"servir"}
+COMMANDES = ("construire", "avant", "lancer", "demo", "dev")
+CLES = {*COMMANDES, "servir", "base", "donnees", "adresses"}
 
 
 def lire(texte: str) -> dict:
@@ -20,21 +31,33 @@ def lire(texte: str) -> dict:
         raise Refus(f"os.toml : clé inconnue, {', '.join(inconnues)}. Les clés : {', '.join(sorted(CLES))}.")
     if ("lancer" in regles) == ("servir" in regles):
         raise Refus("os.toml dit lancer, la commande qui démarre l'OS, ou servir, le dossier servi tel quel.")
-    autres = sorted(set(regles) - PRISES_EN_CHARGE)
-    if autres:
-        raise Refus(f"os.toml : cette machine sert un dossier, par servir, et ne joue pas {', '.join(autres)}.")
+    for cle in COMMANDES:
+        if cle in regles and (not isinstance(regles[cle], str) or not regles[cle].strip()):
+            raise Refus(f"os.toml : {cle} est une commande, entre guillemets.")
+    if regles.get("base", "postgres") != "postgres":
+        raise Refus('os.toml : base vaut "postgres", ou ne se dit pas.')
+    for cle in ("servir", "donnees"):
+        if cle in regles:
+            regles[cle] = chemin(cle, regles[cle])
+    if "donnees" in regles and regles["donnees"] == PurePosixPath("."):
+        raise Refus("os.toml : donnees nomme un dossier dans le dépôt, pas sa racine.")
+    adresses = regles.get("adresses", [])
+    if not isinstance(adresses, list) or len(set(map(str, adresses))) != len(adresses):
+        raise Refus('os.toml : adresses est une liste de noms, sans doublon : ["backoffice", "site"].')
+    for nom in adresses:
+        if not isinstance(nom, str) or not noms.NOM_ADRESSE.fullmatch(nom):
+            raise Refus(f"os.toml : nom d'adresse illisible, {nom!r}. Attendu : des minuscules, des chiffres et des _.")
     return regles
 
 
-def servir(regles: dict) -> PurePosixPath:
-    """Le dossier servi, relatif à la racine du dépôt : « . » pour la racine."""
-    dossier = regles["servir"]
-    if not isinstance(dossier, str) or not dossier:
-        raise Refus("os.toml : servir nomme un dossier du dépôt, « . » pour sa racine.")
-    chemin = PurePosixPath(dossier)
-    if chemin.is_absolute() or ".." in chemin.parts:
-        raise Refus(f"os.toml : servir nomme un dossier du dépôt, pas {dossier!r}.")
-    return chemin
+def chemin(cle: str, valeur) -> PurePosixPath:
+    """Un dossier du dépôt, relatif à sa racine : « . » pour la racine."""
+    if not isinstance(valeur, str) or not valeur:
+        raise Refus(f"os.toml : {cle} nomme un dossier du dépôt, « . » pour sa racine.")
+    resultat = PurePosixPath(valeur)
+    if resultat.is_absolute() or ".." in resultat.parts:
+        raise Refus(f"os.toml : {cle} nomme un dossier du dépôt, pas {valeur!r}.")
+    return resultat
 
 
 def verifier_le_dossier(version: Path, chemin: PurePosixPath) -> Path:

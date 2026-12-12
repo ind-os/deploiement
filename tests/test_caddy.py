@@ -5,11 +5,15 @@ from deploiement.caddy import configuration
 
 
 class Configuration(unittest.TestCase):
-    def test_chaque_adresse_sert_le_dossier(self):
+    def test_un_dossier_servi(self):
         texte = configuration("page", {"site": "site.exemple.ch", "admin": "admin.exemple.ch"},
-                              Path("/srv/deploiement/page/servi"))
+                              Path("/srv/deploiement/page/servi"), 5001)
         self.assertIn("admin.exemple.ch {\n\troot * /srv/deploiement/page/servi\n\tfile_server\n", texte)
         self.assertLess(texte.index("admin.exemple.ch"), texte.index("site.exemple.ch"))
 
+    def test_un_os_qui_se_lance(self):
+        texte = configuration("monos", {"": "monos.exemple.ch"}, None, 5002)
+        self.assertIn("monos.exemple.ch {\n\treverse_proxy 127.0.0.1:5002\n}", texte)
+
     def test_sans_adresse(self):
-        self.assertNotIn("{", configuration("page", {}, Path("/srv/deploiement/page/servi")))
+        self.assertNotIn("{", configuration("page", {}, None, 5001))

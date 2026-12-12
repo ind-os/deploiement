@@ -20,6 +20,6 @@ class Droits(unittest.TestCase):
         autoriser("livrer", "", "page", "pousser")
         autoriser("livrer", "page", "page", "pousser")
         autoriser("livrer", "page", None, "aide")
-        for geste in ("adresse", "creer"):
+        for geste in ("adresse", "creer", "secret", "revenir"):
             with self.assertRaises(Refus, msg=geste):
                 autoriser("livrer", "", "page", geste)

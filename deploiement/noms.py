@@ -9,6 +9,9 @@ NOM_OS = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 NOM_ADRESSE = re.compile(r"[a-z][a-z0-9_]*")
 ETIQUETTE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+NOM_SECRET = re.compile(r"[A-Z_][A-Z0-9_]*")
+# Les noms que l'outil donne lui-même à l'OS, dans son environnement.
+DONNES_PAR_L_OUTIL = {"PORT", "DATABASE_URL", "ADDRESSES", "HOME", "USER", "LOGNAME", "PATH", "LANG", "SHELL"}
 CLE_PUBLIQUE = re.compile(
     r"(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com"
     r"|sk-ecdsa-sha2-nistp256@openssh\.com) [A-Za-z0-9+/]+={0,2}(?: [A-Za-z0-9@._ -]*)?"
@@ -39,6 +42,14 @@ def adresse(texte: str) -> tuple[str, str]:
 def commit(texte: str) -> str:
     if not COMMIT.fullmatch(texte):
         raise Refus(f"Commit illisible : {texte!r}.")
+    return texte
+
+
+def secret(texte: str) -> str:
+    if len(texte) > 64 or not NOM_SECRET.fullmatch(texte):
+        raise Refus(f"Nom de secret illisible : {texte!r}. Attendu : des majuscules, des chiffres et des _, SMTP_HOTE.")
+    if texte in DONNES_PAR_L_OUTIL or texte.startswith("MISE_"):
+        raise Refus(f"{texte} est donné par l'outil de déploiement : il ne se pose pas.")
     return texte
 
 

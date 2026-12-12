@@ -1,7 +1,8 @@
 """L'installation de l'outil sur une machine Ubuntu, depuis une copie Git de ce dépôt dans /opt/deploiement :
   sudo git clone https://<adresse de ce dépôt> /opt/deploiement
   sudo /opt/deploiement/bin/deploiement installer "ssh-ed25519 AAAA… manu"
-Rejouée, elle remet chaque chose en place sans rien perdre. La clé donnée tient la machine.
+Elle pose Caddy, Postgres et mise quand ils manquent. Rejouée, elle remet chaque chose en place sans rien perdre. La
+clé donnée tient la machine.
 """
 
 import os
@@ -12,15 +13,24 @@ from pathlib import Path
 
 from deploiement import Refus, machine, noms
 
-DEPOT_CADDY = "https://dl.cloudsmith.io/public/caddy/stable"
+# Les dépôts de paquets des éditeurs : leur clé, et la ligne de leur dépôt, où {cle} et {arch} se remplacent.
+DEPOTS = {
+    "caddy": ("https://dl.cloudsmith.io/public/caddy/stable/gpg.key",
+              "deb [signed-by={cle}] https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"),
+    "mise": ("https://mise.jdx.dev/gpg-key.pub", "deb [signed-by={cle} arch={arch}] https://mise.jdx.dev/deb stable main"),
+}
 IMPORT_CADDY = f"import {machine.CADDY}/*.caddy"
 
 
 def installer(cle: str | None) -> None:
     machine.exiger_root()
     verifier_le_code()
-    if shutil.which("caddy") is None:
-        installer_caddy()
+    for paquet in DEPOTS:
+        if shutil.which(paquet) is None:
+            installer_par_son_depot(paquet)
+    # Postgres, celui d'Ubuntu, quand la machine n'en a pas.
+    if shutil.which("pg_lsclusters") is None:
+        apt("install", "-y", "-q", "postgresql")
     if not machine.compte_existe(machine.COMPTE):
         # Le shell du compte joue la commande forcée de chaque clé ; aucune clé n'en a d'autre.
         machine.jouer(["useradd", "--system", "--user-group", "--no-create-home", "--home-dir", machine.DOSSIERS,
@@ -59,25 +69,27 @@ def verifier_le_code() -> None:
             raise Refus(f"{chemin} doit appartenir à root, sans droit d'écriture pour d'autres.")
 
 
-def installer_caddy() -> None:
-    """Caddy, par le dépôt de paquets de son éditeur."""
-    cle = "/usr/share/keyrings/caddy-stable-archive-keyring.gpg"
-    gpg = subprocess.run(["curl", "-1sLf", f"{DEPOT_CADDY}/gpg.key"], capture_output=True, check=True).stdout
+def apt(*arguments: str) -> None:
+    subprocess.run(["apt-get", *arguments], check=True, env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"})
+
+
+def installer_par_son_depot(paquet: str) -> None:
+    """Un paquet, par le dépôt de son éditeur, signé de sa clé."""
+    adresse_de_la_cle, ligne = DEPOTS[paquet]
+    cle = f"/usr/share/keyrings/{paquet}-archive-keyring.gpg"
+    gpg = subprocess.run(["curl", "-fsSL", adresse_de_la_cle], capture_output=True, check=True).stdout
     subprocess.run(["gpg", "--dearmor", "--yes", "-o", cle], input=gpg, check=True)
-    liste = subprocess.run(["curl", "-1sLf", f"{DEPOT_CADDY}/debian.deb.txt"], capture_output=True, check=True).stdout
-    Path("/etc/apt/sources.list.d/caddy-stable.list").write_bytes(liste)
-    env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
-    subprocess.run(["apt-get", "update", "-q"], check=True, env=env)
-    subprocess.run(["apt-get", "install", "-y", "-q", "caddy"], check=True, env=env)
+    arch = subprocess.run(["dpkg", "--print-architecture"], capture_output=True, text=True, check=True).stdout.strip()
+    Path(f"/etc/apt/sources.list.d/{paquet}.list").write_text(ligne.format(cle=cle, arch=arch) + "\n")
+    apt("update", "-q")
+    apt("install", "-y", "-q", paquet)
 
 
 def autoriser(cle: str) -> None:
-    """Autorise une clé qui tient la machine, si elle ne l'est pas déjà."""
+    """Autorise une clé qui tient la machine ; elle remplace la ligne de la même clé. pty laisse taper la valeur
+    d'un secret masquée, par ssh -t."""
     corps = cle.split()[1]
-    lignes = machine.CLES.read_text().splitlines()
-    if any(corps in ligne.split() for ligne in lignes):
-        print("Cette clé est déjà autorisée.")
-        return
-    lignes.append(f'command="{machine.PROGRAMME} entree tenir",restrict {cle}')
+    lignes = [ligne for ligne in machine.CLES.read_text().splitlines() if corps not in ligne.split()]
+    lignes.append(f'command="{machine.PROGRAMME} entree tenir",restrict,pty {cle}')
     machine.ecrire(machine.CLES, "".join(f"{ligne}\n" for ligne in lignes))
     print("Cette clé tient la machine.")
