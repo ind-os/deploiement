@@ -64,12 +64,18 @@ def mettre_en_service(os_: str, commit: str) -> None:
     with machine.verrou(os_):
         machine.preparer_les_dossiers(os_)
         version, neuve = extraire(os_, commit)
-        regles = lire_regles(os_, version)
-        if neuve:
-            preparer(os_, version, regles)
-            if "construire" in regles:
-                machine.jouer_commande(os_, version, regles, "construire")
-        basculer(os_, commit, regles)
+        try:
+            regles = lire_regles(os_, version)
+            if neuve:
+                preparer(os_, version, regles)
+                if "construire" in regles:
+                    machine.jouer_commande(os_, version, regles, "construire")
+            basculer(os_, commit, regles)
+        except Refus:
+            # Une version refusée ne garde pas sa place sur le disque, sauf celle qui sert encore.
+            if neuve and en_service(os_) != commit:
+                machine.en_compte(machine.compte(os_), ["rm", "-rf", "--", version])
+            raise
         machine.noter_dans_l_historique(os_, commit)
         elaguer(os_)
     adresses = machine.lire_adresses(os_)
