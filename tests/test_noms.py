@@ -75,3 +75,9 @@ class Noms(unittest.TestCase):
         noms.instantane("4a1b2c3d")
         with self.assertRaises(Refus):
             noms.instantane("--target=/")
+
+    def test_apercu(self):
+        self.assertEqual(noms.apercu("claude-ajout-agenda"), "claude-ajout-agenda")
+        for texte in ("-", "../x", "Essai", "a--b", "", "a" * 64):
+            with self.assertRaises(Refus, msg=texte):
+                noms.apercu(texte)

@@ -6,14 +6,14 @@ Sur l'ordinateur, il suffit de `git` et `ssh`. Rien ne s'y installe, et aucun h�
 
 ## L'installer sur une machine
 
-Sur une machine Ubuntu 24.04 ou plus récente, en root, avec la clé publique SSH de qui tient la machine :
+Sur une machine Ubuntu 24.04 ou plus récente, en root, avec la clé publique SSH de qui tient la machine. Le pare-feu de l'hébergeur (groupe de sécurité chez Infomaniak, pare-feu chez Hetzner) n'ouvre que les ports 22, 80 et 443 : un OS qui écoute sur toutes les interfaces ne répond alors que par Caddy, en HTTPS.
 
 ```bash
 sudo git clone https://github.com/ind-os/deploiement /opt/deploiement
 sudo /opt/deploiement/bin/deploiement installer "ssh-ed25519 AAAA… manu"
 ```
 
-L'installation pose Caddy, Postgres, restic et mise quand ils manquent, le compte `deploiement`, par qui tout entre, les timers de la sauvegarde et de la surveillance, et autorise la clé donnée. Postgres vient du dépôt du projet PostgreSQL, à sa dernière version : elle lit la copie d'une base de toute version plus ancienne. Rejouée, elle remet chaque chose en place sans rien perdre ; elle met l'outil à jour après `sudo git -C /opt/deploiement pull`.
+L'installation pose Caddy, Postgres, restic et mise quand ils manquent, le compte `deploiement`, par qui tout entre, les timers de la sauvegarde et de la surveillance, et autorise la clé donnée. Postgres vient du dépôt du projet PostgreSQL, à sa dernière version : elle lit la copie d'une base de toute version plus ancienne. Les mises à jour de sécurité de Caddy, de Postgres et de mise s'installent seules, comme celles d'Ubuntu ; une nouvelle version majeure de Postgres, jamais. Rejouée, elle remet chaque chose en place sans rien perdre ; elle met l'outil à jour après `sudo git -C /opt/deploiement pull`.
 
 ## Le fichier de l'OS
 
@@ -31,7 +31,7 @@ donnees    = "stockage"        # un dossier gardé d'une version à l'autre
 adresses   = ["backoffice", "site"]  # le nom de chaque adresse d'un OS qui en a plusieurs
 ```
 
-Une page HTML seule tient en une ligne : `servir = "."`. Un dossier servi qui contient un lien vers l'extérieur du dépôt refuse la version.
+Une page HTML seule tient en une ligne : `servir = "."`. Le dossier servi peut naître de `construire`, `servir = "dist"` par exemple : une fois construit, root le copie, sans suivre aucun lien, et Caddy sert la copie. Un lien qui sort du dossier servi refuse la version.
 
 **Les outils de l'OS** se déclarent dans un `mise.toml`, à côté : `node = "24"`, `python = "3.13"`. mise les installe sous le compte de l'OS, et chaque commande d'`os.toml` se joue avec eux. La machine n'a aucun runtime à elle ; seule la section `[tools]` du fichier compte, et l'outil ne donne jamais l'accord de mise à ce qui exécuterait du code.
 
@@ -70,12 +70,16 @@ ssh deploiement@<machine> monos erreurs                             # les erreur
 ssh deploiement@<machine> monos erreurs ma-branche                  # celles d'un aperçu
 ssh deploiement@<machine> monos revenir                             # la version précédente, sans la reconstruire
 ssh deploiement@<machine> monos revenir --avec-la-base              # avec la base d'avant sa bascule
+ssh deploiement@<machine> monos relancer                            # redémarre l'OS ; relancer ma-branche, un aperçu
+ssh deploiement@<machine> monos retirer monos                       # efface l'OS de la machine ; son nom se répète
 ```
 
 - **Un nom d'OS** est fait de minuscules, de chiffres et de tirets, 28 au plus.
 - **Une adresse** n'appartient qu'à un seul OS de la machine. Un OS dont `os.toml` nomme ses adresses ne pose que ces noms. Poser une adresse relance l'OS.
 - **Un secret** est un nom en majuscules et une valeur sur une ligne. Poser ou retirer un secret relance l'OS. Les noms que l'outil donne, `PORT`, `DATABASE_URL`, `ADDRESSES` et les autres, ne se posent pas.
 - **Deux jeux de secrets** vivent côte à côte : celui du service, et celui des aperçus, que `--apercus` désigne. Un aperçu ne lit jamais les secrets du service. Poser ou retirer un secret des aperçus relance chacun.
+- **`retirer`** efface l'OS de la machine : son programme, ses adresses, ses bases, ses aperçus, ses dossiers, ses réglages et les clés qui ne valent que pour lui. Ses sauvegardes restent dans leur dépôt. Rejoué après un échec, il reprend où il s'est arrêté.
+- **`relancer`** redémarre un OS arrêté ou figé, et attend qu'il réponde ; une clé qui livre le joue.
 - **`revenir --avec-la-base`** perd ce qui a été écrit dans la base depuis la bascule. La branche `main` de la machine revient au commit remis.
 
 ## Mettre en service
@@ -91,7 +95,7 @@ Le push se met en service avant que la branche de la machine n'avance, et sa ré
 2. **La bascule** : arrêt de l'ancienne, copie de la base, `avant`, démarrage de la nouvelle par `lancer`, et vérification qu'elle écoute sur `$PORT`, en deux minutes au plus.
 3. **Si une étape échoue**, la base d'avant revient, l'ancienne version repart, et le push est refusé.
 
-Un OS qui sert un dossier bascule sans arrêt. La branche `main` de la machine ne s'efface pas, et seules les branches se poussent. Les trois dernières versions restent sur la machine, avec la copie de la base que chacune servait.
+Un OS qui sert un dossier bascule sans arrêt. La branche `main` de la machine ne s'efface pas, et seules les branches se poussent. Un push de plusieurs branches met `main` en service après leurs aperçus : un aperçu qui échoue la laisse telle qu'elle tournait. Les trois dernières versions restent sur la machine, avec la copie de la base que chacune servait.
 
 ## La base
 
@@ -99,7 +103,7 @@ Un OS qui dit `base = "postgres"` a sa base, `os-<os>`, créée au premier push.
 
 ## Les sauvegardes
 
-L'outil sauvegarde ce que Git ne porte pas : la base, le dossier `donnees`, les deux jeux de secrets et les adresses. Il les envoie par restic dans un bucket S3, hors de la machine, chiffrés par la clé de l'OS, tirée à sa création. Chaque nuit, un timer sauvegarde chaque OS qui a une destination, et garde 7 jours, 4 semaines et 12 mois. Sans destination, rien n'est sauvegardé, et `etat` le dit.
+L'outil sauvegarde ce que Git ne porte pas : la base, le dossier `donnees`, les deux jeux de secrets et les adresses. Il les envoie par restic dans un bucket S3, hors de la machine, chiffrés par la clé de l'OS, tirée à sa création. Chaque nuit, un timer sauvegarde chaque OS qui a une destination et que cette machine a déjà sauvegardé une fois, et garde 7 jours, 4 semaines et 12 mois. Sans destination, rien n'est sauvegardé, et `etat` le dit.
 
 ```bash
 echo "$IDENTIFIANT
@@ -111,7 +115,8 @@ ssh deploiement@<machine> monos sauvegarde            # la destination, la derni
 ssh deploiement@<machine> monos restaurer             # la dernière sauvegarde ; ou restaurer <instantané>
 ```
 
-- **`sauvegarde poser`** crée le dépôt restic s'il n'existe pas, et vérifie que la clé de l'OS ouvre celui qui existe.
+- **`sauvegarde poser`** crée le dépôt restic s'il n'existe pas, et y fait aussitôt la première sauvegarde. D'un dépôt qui existe, il vérifie que la clé de l'OS l'ouvre, et la machine n'y sauvegarde qu'après un premier `sauvegarder` joué sur elle : deux machines n'écrivent dans un même dépôt que si on l'a décidé. `etat` alerte tant qu'elle manque.
+- **`pg_dump` et `pg_restore`** se jouent sous le compte de l'OS, jamais en superutilisateur.
 - **`restaurer`** remplit d'abord une base à côté, l'OS tournant encore : une copie illisible le laisse tel qu'il était. Puis il arrête l'OS, remplace sa base, remet `donnees`, les secrets et les adresses, joue `avant` et redémarre la version en service. Ce qui a été écrit depuis la sauvegarde est perdu.
 - **Restaurer sur une autre machine** est aussi le geste qui déplace un OS. La machine qui le reçoit a le même Postgres, ou un plus récent :
 
@@ -122,7 +127,10 @@ echo "$IDENTIFIANT
 $SECRET" | ssh deploiement@<neuve> monos sauvegarde poser s3:https://s3.exemple.ch/sauvegardes/monos
 ssh deploiement@<neuve> monos restaurer
 git push deploiement@<neuve>:monos main
+ssh deploiement@<neuve> monos sauvegarder           # la machine neuve prend la relève des sauvegardes
 ```
+
+L'ancienne machine, elle, cesse de sauvegarder l'OS quand il s'y retire : `ssh deploiement@<ancienne> monos retirer monos`.
 
 Ses adresses répondent sur la machine neuve quand leur DNS y mène.
 
@@ -154,7 +162,7 @@ Un aperçu est l'OS d'une branche, servi à côté de l'OS, pour la voir avant d
 
 Chaque clé autorisée sur le compte `deploiement` porte sa commande forcée, avec un niveau et une portée :
 
-- **livrer** pousse, ouvre ou ferme un aperçu, et lit l'état et les erreurs ; **tenir** joue tous les gestes ;
+- **livrer** pousse, ouvre ou ferme un aperçu, relance, et lit l'état et les erreurs ; **tenir** joue tous les gestes ;
 - une clé vaut pour toute la machine, ou pour un seul OS ; `etat` sans OS demande une clé qui vaut pour toute la machine ; seule une clé qui tient la machine crée un OS, pose la surveillance et autorise une clé pour toute la machine ;
 - la machine garde toujours une clé qui la tient : la dernière ne se retire pas.
 
@@ -166,9 +174,11 @@ La clé donnée à l'installation tient la machine. Une clé qui livre, celle d'
 /opt/deploiement                    une copie Git de ce dépôt : le code qui tourne
 /srv/deploiement/.ssh               les clés du compte deploiement, que seul root écrit
 /srv/deploiement/<os>/depot.git     le dépôt nu de l'OS
-/srv/deploiement/<os>/versions      ses versions, une par commit, au compte os-<os>
+/srv/deploiement/<os>/versions      ses versions, une par commit, au compte os-<os> ; le dossier est à root et
+                                    fermé aux autres comptes
 /srv/deploiement/<os>/courante      le lien vers la version en service
 /srv/deploiement/<os>/servi         le lien vers le dossier qu'elle sert, pour un OS qui sert un dossier
+/srv/deploiement/<os>/servis        la copie à root du dossier servi de chaque version, que sert Caddy
 /srv/deploiement/<os>/donnees       le dossier gardé d'une version à l'autre, que donnees relie dans chaque version
 /srv/deploiement/<os>/compte        le dossier du compte os-<os> : ses outils, installés par mise, et ses caches
 /etc/deploiement/<os>/              ses adresses, son port, ses secrets, l'historique de ses mises en service, sa clé
@@ -188,6 +198,11 @@ deploiement-<os>--<aperçu>.service          son programme systemd
 ```
 
 Chaque OS a son compte Unix, `os-<os>`, sous lequel se lit, se construit et tourne tout ce qui vient de son dépôt. Son fichier de secrets n'est lisible que par root et par lui ; celui des aperçus, que par root et `ap-<os>`. Le compte `deploiement` reçoit les push et passe en root par le seul programme de l'outil, pour un geste ou une mise en service, qu'il vérifie à nouveau.
+
+## À éprouver
+
+- **Une machine derrière un NAT** : `etat` compare le DNS de chaque adresse aux adresses de ses interfaces, et alerterait sans fin.
+- **Le timer de nuit**, joué par systemd, et une sauvegarde tuée en route : le verrou que restic laisse, et la nuit suivante.
 
 ## Développer l'outil
 

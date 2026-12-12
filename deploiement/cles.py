@@ -112,6 +112,12 @@ def jouer(os_: str | None, mots: list[str]) -> None:
     print(message)
 
 
+def retirer_l_os(os_: str) -> None:
+    """Retire les clés qui ne valent que pour un OS qu'on efface."""
+    texte = machine.CLES.read_text()
+    enregistrer(texte, [c for c in lire(texte) if c.os != os_])
+
+
 def enregistrer(avant: str, cles: list[Cle]) -> None:
     """Écrit les clés ; les lignes qui ne sont pas de l'outil restent telles quelles."""
     autres = [ligne for ligne in avant.splitlines() if ligne.strip() and not LIGNE.fullmatch(ligne.strip())]

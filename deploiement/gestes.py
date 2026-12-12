@@ -3,7 +3,7 @@
 import getpass
 import sys
 
-from deploiement import Refus, apercus, caddy, cles, etat, machine, mise_en_service, noms, sauvegardes, service
+from deploiement import Refus, apercus, base, caddy, cles, etat, machine, mise_en_service, noms, sauvegardes, service
 from deploiement.machine import Instance
 
 AIDE = """Les gestes, par ssh deploiement@<machine> :
@@ -20,6 +20,9 @@ AIDE = """Les gestes, par ssh deploiement@<machine> :
   <os> apercu ouvrir <branche> --a-chaud   le fait tourner à chaud, par dev : chaque push le met à jour sur place,
                                            et seul le lien qui porte sa clé l'ouvre
   <os> apercu fermer <branche>             ferme l'aperçu et efface sa base ; une branche effacée ferme le sien
+  <os> relancer [<branche>]                redémarre l'OS, ou l'aperçu d'une branche, et attend qu'il réponde
+  <os> retirer <os>                        efface l'OS de la machine : son programme, ses adresses, ses bases, ses
+                                           aperçus, ses dossiers, ses réglages et ses clés ; ses sauvegardes restent
   <os> revenir [--avec-la-base]            remet la version précédente, sans la reconstruire ; avec la base, celle
                                            d'avant sa bascule, et ce qui y a été écrit depuis est perdu
   <os> sauvegarde [lister]                 la destination, la dernière sauvegarde et les instantanés
@@ -164,6 +167,45 @@ def secret(os_: str, mots: list[str]) -> None:
     print(message)
 
 
+def relancer_le_programme(os_: str, mots: list[str]) -> None:
+    """Redémarre le programme d'un OS ou d'un aperçu, arrêté ou figé, et attend qu'il réponde."""
+    match mots:
+        case []:
+            instance = Instance(os_)
+        case [branche]:
+            instance = Instance(os_, noms.slug(branche))
+            if not machine.ouvert(instance):
+                raise Refus(f"{instance.dit} n'est pas ouvert.")
+        case _:
+            raise Refus(f"Usage : ssh deploiement@<machine> {os_} relancer [<branche d'un aperçu>]")
+    if not service.chemin(instance).exists():
+        raise Refus(f"{instance.dit} n'a pas de programme qui se lance.")
+    service.demarrer(instance)
+    print(f"{instance.dit} est relancé.")
+
+
+def retirer(os_: str, mots: list[str]) -> None:
+    """Efface l'OS de la machine, pas à pas : rejoué après un échec, il reprend où il s'est arrêté. Ses réglages
+    s'effacent en dernier. Ses sauvegardes restent dans leur dépôt."""
+    if mots != [os_]:
+        raise Refus(f"Retirer efface l'OS {os_} et sa base de cette machine. Pour confirmer, son nom se répète : "
+                    f"ssh deploiement@<machine> {os_} retirer {os_}")
+    for instance in machine.apercus(os_):
+        apercus.fermer_instance(instance)
+    instance = Instance(os_)
+    service.retirer(instance)
+    machine.recharger_caddy(instance, None)
+    for compte in (instance.compte, f"ap-{os_}"):
+        base.effacer_le_role(compte)
+    machine.effacer(machine.DOSSIERS / os_)
+    for compte in (instance.compte, f"ap-{os_}"):
+        if machine.compte_existe(compte):
+            machine.jouer(["userdel", compte])
+    cles.retirer_l_os(os_)
+    machine.effacer(machine.REGLAGES / os_)
+    print(f"L'OS {os_} est retiré de cette machine. Ses sauvegardes restent dans leur dépôt.")
+
+
 def apercu(os_: str, mots: list[str]) -> None:
     mots, a_chaud = extraire_le_drapeau(mots, "--a-chaud")
     match mots:
@@ -213,6 +255,10 @@ def jouer(os_: str | None, geste: str, mots: list[str]) -> None:
                 return sauvegardes.sauvegarder(os_)
             case "restaurer", ([] | [_]):
                 return sauvegardes.restaurer(os_, mots[0] if mots else "latest")
+            case "relancer", _:
+                return relancer_le_programme(os_, mots)
+            case "retirer", _:
+                return retirer(os_, mots)
             case "revenir", ([] | ["--avec-la-base"]):
                 return mise_en_service.revenir(Instance(os_), avec_la_base=bool(mots))
     raise Refus(f"Geste inconnu : {geste} {' '.join(mots)}. Les gestes : ssh deploiement@<machine> aide")

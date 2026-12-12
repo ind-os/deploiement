@@ -48,3 +48,9 @@ class Droits(unittest.TestCase):
         for niveau, portee in (("tenir", "page"), ("livrer", "")):
             with self.assertRaises(Refus):
                 autoriser(niveau, portee, None, "surveillance")
+
+    def test_qui_livre_relance_mais_ne_retire_pas(self):
+        autoriser("livrer", "page", "page", "relancer")
+        with self.assertRaises(Refus):
+            autoriser("livrer", "", "page", "retirer")
+        autoriser("tenir", "page", "page", "retirer")

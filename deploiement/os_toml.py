@@ -60,16 +60,12 @@ def chemin(cle: str, valeur) -> PurePosixPath:
     return resultat
 
 
-def verifier_le_dossier(version: Path, chemin: PurePosixPath) -> Path:
-    """Le dossier servi d'une version extraite : il existe, et lui et ses liens restent dans la version. Caddy suit
-    les liens : un lien qui sortirait de la version servirait un fichier de la machine."""
-    racine = version.resolve()
-    dossier = (version / chemin).resolve()
-    if not dossier.is_relative_to(racine) or not dossier.is_dir():
-        raise Refus(f"os.toml : servir nomme {chemin}, qui n'est pas un dossier du dépôt.")
-    for parent, dossiers, fichiers in (version / chemin).walk():
+def verifier_le_dossier(dossier: Path) -> None:
+    """La copie d'un dossier servi : ses liens restent dans la copie. Caddy suit les liens : un lien qui en sortirait
+    servirait un fichier de la machine."""
+    racine = dossier.resolve()
+    for parent, dossiers, fichiers in dossier.walk():
         for nom in dossiers + fichiers:
             element = parent / nom
             if element.is_symlink() and not element.resolve().is_relative_to(racine):
-                raise Refus(f"Le lien {element.relative_to(version)} mène hors du dépôt : il ne se sert pas.")
-    return dossier
+                raise Refus(f"Le lien {element.relative_to(dossier)} mène hors du dossier servi : il ne se sert pas.")

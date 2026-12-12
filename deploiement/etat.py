@@ -84,7 +84,7 @@ def etat_de_la_sauvegarde(os_: str) -> tuple[str, list[str]]:
     quand = sauvegardes.derniere(os_)
     ligne = f"{'':<4}{sauvegardes.dire_la_derniere(os_)}"
     if quand is None:
-        return ligne, [f"{os_} sans sauvegarde réussie"]
+        return ligne, [f"{os_} sans sauvegarde réussie depuis cette machine"]
     if time.time() - quand > RETARD_DE_SAUVEGARDE:
         return ligne, [f"{os_} sans sauvegarde depuis 26 heures"]
     return ligne, []
