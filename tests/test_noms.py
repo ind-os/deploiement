@@ -31,6 +31,12 @@ class Noms(unittest.TestCase):
             with self.assertRaises(Refus, msg=mauvais):
                 noms.commit(mauvais)
 
+    def test_secret(self):
+        self.assertEqual(noms.secret("SMTP_HOTE"), "SMTP_HOTE")
+        for mauvais in ("smtp", "1A", "A-B", "PORT", "DATABASE_URL", "ADDRESSES", "PATH", "MISE_ENV", "A" * 65):
+            with self.assertRaises(Refus, msg=mauvais):
+                noms.secret(mauvais)
+
     def test_cle_publique(self):
         cle = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOk manu@mac"
         self.assertEqual(noms.cle_publique(cle + "\n"), cle)

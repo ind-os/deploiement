@@ -5,21 +5,42 @@ from pathlib import Path, PurePosixPath
 from deploiement import Refus, os_toml
 
 
+COMPLET = """
+construire = "make"
+avant      = "./migrer"
+lancer     = "./serveur"
+demo       = "./remplir"
+dev        = "./serveur --a-chaud"
+base       = "postgres"
+donnees    = "stockage"
+adresses   = ["backoffice", "site"]
+"""
+
+
 class Lire(unittest.TestCase):
     def test_servir(self):
-        self.assertEqual(os_toml.servir(os_toml.lire('servir = "."')), PurePosixPath("."))
-        self.assertEqual(os_toml.servir(os_toml.lire('servir = "public"')), PurePosixPath("public"))
+        self.assertEqual(os_toml.lire('servir = "."')["servir"], PurePosixPath("."))
+        self.assertEqual(os_toml.lire('servir = "public"')["servir"], PurePosixPath("public"))
+
+    def test_toutes_les_cles(self):
+        regles = os_toml.lire(COMPLET)
+        self.assertEqual(regles["lancer"], "./serveur")
+        self.assertEqual(regles["donnees"], PurePosixPath("stockage"))
+        self.assertEqual(regles["adresses"], ["backoffice", "site"])
 
     def test_refus(self):
-        for texte in ("", 'servir = "."\nlancer = "x"', 'servir = "."\ncouleur = "bleu"', 'lancer = "x"',
-                      'servir = "."\nconstruire = "x"', "servir = ", "servir = 3"):
+        for texte in ("", 'servir = "."\nlancer = "x"', 'servir = "."\ncouleur = "bleu"', "servir = ",
+                      "servir = 3", 'lancer = ""', "lancer = 3", 'lancer = "x"\nbase = "mysql"',
+                      'lancer = "x"\ndonnees = "."', 'lancer = "x"\nadresses = "site"',
+                      'lancer = "x"\nadresses = ["site", "site"]', 'lancer = "x"\nadresses = ["Site"]'):
             with self.assertRaises(Refus, msg=texte):
-                os_toml.servir(os_toml.lire(texte))
+                os_toml.lire(texte)
 
     def test_un_dossier_du_depot(self):
         for dossier in ("/etc", "../x", "a/../../x", ""):
-            with self.assertRaises(Refus, msg=dossier):
-                os_toml.servir({"servir": dossier})
+            for cle in ("servir", "donnees"):
+                with self.assertRaises(Refus, msg=dossier):
+                    os_toml.lire(f'lancer = "x"\n{cle} = "{dossier}"' if cle == "donnees" else f'servir = "{dossier}"')
 
 
 class VerifierLeDossier(unittest.TestCase):

@@ -5,13 +5,14 @@
   geste <niveau> <os|""> <demande>    root, par l'entrée : joue un geste
   recevoir                            le crochet pre-receive d'un dépôt nu
   mettre-en-service <os> <commit>     root, par recevoir : met en service la version que l'entrée standard porte en tar
+  lancer <os>                         sous le compte de l'OS, par systemd : lance la version en service
 """
 
 import os
 import subprocess
 import sys
 
-from deploiement import Refus, demande, droits, gestes, installation, machine, mise_en_service, noms
+from deploiement import Refus, demande, droits, gestes, installation, machine, mise_en_service, noms, os_toml
 
 
 def principal(arguments: list[str]) -> int:
@@ -29,6 +30,8 @@ def principal(arguments: list[str]) -> int:
                 mise_en_service.recevoir()
             case ["mettre-en-service", os_, commit]:
                 mise_en_service.mettre_en_service(os_, commit)
+            case ["lancer", os_]:
+                lancer(noms.nom_os(os_))
             case _:
                 raise Refus(__doc__)
     except Refus as refus:
@@ -58,3 +61,12 @@ def geste(niveau: str, portee: str, commande: str) -> None:
     if lue.geste == "pousser":
         raise Refus("Un push se reçoit par l'entrée.")
     gestes.jouer(lue.os, lue.geste, lue.mots)
+
+
+def lancer(os_: str) -> None:
+    """Sous le compte de l'OS : la commande lancer de la version en service, dans son dossier, avec ses outils et son
+    environnement."""
+    version = (machine.dossier(os_) / "courante").resolve()
+    regles = os_toml.lire((version / "os.toml").read_text())
+    os.chdir(version)
+    os.execvpe("mise", machine.par_mise(regles["lancer"]), machine.environnement(os_, regles))
