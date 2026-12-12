@@ -12,6 +12,7 @@ import subprocess
 from pathlib import Path
 
 from deploiement import Refus, cles, machine, sauvegardes
+from deploiement.machine import Instance
 
 # Les dépôts de paquets des éditeurs : leur clé, et la ligne de leur dépôt, où {cle} et {arch} se remplacent.
 DEPOTS = {
@@ -71,10 +72,10 @@ def installer(cle: str | None) -> None:
         dossier.mkdir(mode=0o755, exist_ok=True)
         dossier.chmod(0o755)
     machine.CLES.touch(mode=0o644, exist_ok=True)
-    # Les réglages de chaque OS se lisent par le compte deploiement, ses crochets et ses aperçus ; chaque OS a sa clé
-    # de sauvegarde.
+    # Chaque OS et chaque aperçu ont leurs dossiers, avec leurs droits ; chaque OS a sa clé de sauvegarde.
     for os_ in machine.tous_les_os():
-        (machine.REGLAGES / os_).chmod(0o755)
+        for instance in (Instance(os_), *machine.apercus(os_)):
+            machine.preparer(instance)
         sauvegardes.tirer_la_cle(os_)
     poser_les_timers()
     # Le compte deploiement passe en root par ce seul programme, pour un geste ou une mise en service, que le
