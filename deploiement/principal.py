@@ -41,11 +41,11 @@ def principal(arguments: list[str]) -> int:
             case ["recu"]:
                 mise_en_service.recu()
             case ["mettre-en-service", os_, commit, *apercu] if len(apercu) <= 1:
-                mettre_en_service(noms.nom_os(os_), noms.commit(commit), *apercu)
+                mettre_en_service(noms.nom_os(os_), noms.commit(commit), *map(noms.apercu, apercu))
             case ["suivre", os_, apercu, commit]:
-                suivre(noms.nom_os(os_), apercu, noms.commit(commit))
+                suivre(noms.nom_os(os_), noms.apercu(apercu), noms.commit(commit))
             case ["lancer", os_, *apercu] if len(apercu) <= 1:
-                lancer(Instance(noms.nom_os(os_), *apercu))
+                lancer(Instance(noms.nom_os(os_), *map(noms.apercu, apercu)))
             case ["sauvegarder"]:
                 machine.exiger_root()
                 sauvegardes.sauvegarder_tout()

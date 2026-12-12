@@ -52,6 +52,13 @@ def slug(branche_: str) -> str:
     return resultat
 
 
+def apercu(texte: str) -> str:
+    """Le nom d'un aperçu, tel que slug le donne."""
+    if len(texte) > 63 or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", texte):
+        raise Refus(f"Nom d'aperçu illisible : {texte!r}.")
+    return texte
+
+
 def domaine(texte: str) -> str:
     etiquettes = texte.split(".")
     if len(texte) > 253 or len(etiquettes) < 2 or not all(ETIQUETTE.fullmatch(e) for e in etiquettes):

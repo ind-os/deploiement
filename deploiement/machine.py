@@ -12,6 +12,7 @@ même mécanique les met en service ; seules leurs places diffèrent.
   <dossier>/versions                      les versions de l'instance, une par commit, à son compte
   <dossier>/courante                      le lien vers la version en service
   <dossier>/servi                         le lien vers le dossier qu'elle sert, pour un OS qui sert un dossier
+  <dossier>/servis                        la copie à root du dossier servi de chaque version, que Caddy sert
   <dossier>/chaud                         le dossier d'un aperçu à chaud, que chaque push de sa branche met à jour
   <dossier>/donnees                       le dossier gardé d'une version à l'autre
   /etc/deploiement/<os>                   ce qui est posé pour l'OS : adresses, domaine des aperçus, secrets
@@ -27,10 +28,11 @@ import fcntl
 import os
 import pwd
 import shutil
+import stat
 import subprocess
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from deploiement import Refus
 
@@ -172,14 +174,68 @@ def preparer(instance: Instance) -> None:
         jouer(["useradd", "--system", "--user-group", "--no-create-home", "--home-dir", instance.maison,
                "--shell", "/usr/sbin/nologin", nom])
     instance.dossier.mkdir(mode=0o755, parents=True, exist_ok=True)
-    for chemin, mode in ((instance.versions, 0o755), (instance.maison, 0o700), (instance.donnees, 0o700)):
+    for chemin in (instance.maison, instance.donnees):
         if not chemin.is_dir():
-            chemin.mkdir(mode=mode)
-            jouer(["chown", f"{nom}:{nom}", chemin])
+            chemin.mkdir(mode=0o700)
+            donner(chemin, nom)
+    # Les versions sont à root, qui seul y crée et y efface un dossier ; seul le compte de l'instance y entre.
+    instance.versions.mkdir(mode=0o750, exist_ok=True)
+    os.chown(instance.versions, 0, pwd.getpwnam(nom).pw_gid, follow_symlinks=False)
+    instance.versions.chmod(0o750)
+    (instance.dossier / "servis").mkdir(mode=0o755, exist_ok=True)
     # Les réglages se lisent par les comptes de l'OS et de ses aperçus ; chaque jeu de secrets, par le sien seul.
     for reglages in (REGLAGES / instance.os, instance.reglages):
         reglages.mkdir(mode=0o755, parents=True, exist_ok=True)
         reglages.chmod(0o755)
+
+
+def donner(chemin: Path, compte: str) -> None:
+    """Donne un fichier ou un dossier à un compte, sans suivre de lien."""
+    entree = pwd.getpwnam(compte)
+    os.chown(chemin, entree.pw_uid, entree.pw_gid, follow_symlinks=False)
+
+
+def copier_sans_lien(dossier: Path, chemin: str, cible: Path) -> None:
+    """Copie en root, vers cible, le dossier chemin d'un dossier qu'un autre compte écrit, sans jamais suivre de lien :
+    chaque nom s'ouvre depuis son dossier déjà ouvert, et un lien remplacé en route refuse la copie. Les liens se
+    recopient tels quels ; un fichier spécial refuse la copie. La copie est à root."""
+    sans_lien = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    try:
+        fd = os.open(dossier, sans_lien | os.O_DIRECTORY)
+        try:
+            for nom in PurePosixPath(chemin).parts:
+                suivant = os.open(nom, sans_lien | os.O_DIRECTORY, dir_fd=fd)
+                os.close(fd)
+                fd = suivant
+            copier_le_dossier(fd, cible)
+        finally:
+            os.close(fd)
+    except OSError as erreur:
+        raise Refus(f"{chemin} ne se copie pas : {erreur.strerror}.") from None
+
+
+def copier_le_dossier(fd: int, cible: Path) -> None:
+    sans_lien = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    cible.mkdir(mode=0o755)
+    for nom in os.listdir(fd):
+        etat = os.stat(nom, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISLNK(etat.st_mode):
+            os.symlink(os.readlink(nom, dir_fd=fd), cible / nom)
+        elif stat.S_ISDIR(etat.st_mode):
+            sous = os.open(nom, sans_lien | os.O_DIRECTORY, dir_fd=fd)
+            try:
+                copier_le_dossier(sous, cible / nom)
+            finally:
+                os.close(sous)
+        elif stat.S_ISREG(etat.st_mode):
+            source = os.open(nom, sans_lien | os.O_NONBLOCK, dir_fd=fd)
+            with open(source, "rb") as entree:
+                if not stat.S_ISREG(os.fstat(entree.fileno()).st_mode):
+                    raise Refus(f"{nom} n'est pas un fichier.")
+                with open(os.open(cible / nom, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644), "wb") as sortie:
+                    shutil.copyfileobj(entree, sortie)
+        else:
+            raise Refus(f"{nom} n'est ni un fichier, ni un dossier, ni un lien : il ne se sert pas.")
 
 
 @contextmanager

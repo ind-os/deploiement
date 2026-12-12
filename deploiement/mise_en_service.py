@@ -14,6 +14,7 @@ archive, avec les objets que le push vient d'apporter ; root l'extrait et la con
 puis bascule.
 """
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -63,7 +64,8 @@ def recevoir() -> None:
     os_, branches = lire_les_branches()
     if any(nom == "main" and efface for nom, _, efface in branches):
         raise Refus("La branche main porte ce qui tourne : elle ne s'efface pas.")
-    for nom, commit, efface in branches:
+    # main se met en service en dernier : l'aperçu d'une autre branche qui échoue la laisse telle qu'elle tournait.
+    for nom, commit, efface in sorted(branches, key=lambda branche: branche[0] == "main"):
         apercu = None if nom == "main" or efface else apercu_de(os_, nom)
         if apercu and (apercu.reglages / "a-chaud").exists():
             continue
@@ -146,15 +148,13 @@ def extraire_dans(instance: Instance, archive, dossier: Path) -> None:
     machine.effacer(provisoire)
     machine.effacer(dossier)
     provisoire.mkdir(mode=0o755)
-    machine.jouer(["chown", f"{instance.compte}:{instance.compte}", provisoire])
+    machine.donner(provisoire, instance.compte)
     machine.en_compte(instance.compte, ["tar", "-x", "-C", provisoire], stdin=archive)
     provisoire.rename(dossier)
 
 
 def preparer_la_version(instance: Instance, dossier: Path, regles: dict) -> None:
-    """Vérifie le dossier servi, et relie le dossier donnees de la version à celui de l'instance."""
-    if "servir" in regles:
-        os_toml.verifier_le_dossier(dossier, regles["servir"])
+    """Relie le dossier donnees de la version à celui de l'instance."""
     if "donnees" in regles:
         lien = dossier / regles["donnees"]
         if lien.is_symlink() or lien.exists():
@@ -166,9 +166,11 @@ def preparer_la_version(instance: Instance, dossier: Path, regles: dict) -> None
 def activer(instance: Instance, commit: str, regles: dict, avant: bool) -> None:
     """Met en service une version construite, la base prête : avant, si demandé, puis lancer ou le dossier servi."""
     (instance.reglages / "a-chaud").unlink(missing_ok=True)
+    if "servir" in regles:
+        copier_le_dossier_servi(instance, commit, regles)
     machine.remplacer_lien(instance.dossier / "courante", Path("versions") / commit)
     if "servir" in regles:
-        machine.remplacer_lien(instance.dossier / "servi", Path("courante") / regles["servir"])
+        machine.remplacer_lien(instance.dossier / "servi", Path("servis") / commit)
     else:
         (instance.dossier / "servi").unlink(missing_ok=True)
     if avant and "avant" in regles:
@@ -178,6 +180,23 @@ def activer(instance: Instance, commit: str, regles: dict, avant: bool) -> None:
     else:
         service.retirer(instance)
     caddy.appliquer(instance)
+
+
+def copier_le_dossier_servi(instance: Instance, commit: str, regles: dict) -> None:
+    """Le dossier que sert une version, tel que construire l'a laissé, copié par root : le compte de l'instance, qui
+    écrit dans ses versions, n'écrit pas ce que Caddy sert. Un lien de la copie qui en sort la refuse."""
+    copie = instance.dossier / "servis" / commit
+    if copie.is_dir():
+        return
+    provisoire = copie.with_name(f".{commit}")
+    machine.effacer(provisoire)
+    try:
+        machine.copier_sans_lien(instance.versions / commit, str(regles["servir"]), provisoire)
+        os_toml.verifier_le_dossier(provisoire)
+    except Refus:
+        machine.effacer(provisoire)
+        raise
+    provisoire.rename(copie)
 
 
 def desactiver(instance: Instance) -> None:
@@ -200,18 +219,20 @@ def preparer_la_base(instance: Instance, regles: dict, dossier: Path) -> bool:
 
 def basculer(instance: Instance, commit: str, regles: dict) -> None:
     ancienne = en_service(instance)
-    service.arreter(instance)
     copie = neuve = False
-    if regles.get("base") and ancienne and base.existe(instance.base):
-        print("Copie de la base.", flush=True)
-        base.copier(instance, ancienne)
-        copie = True
     try:
+        service.arreter(instance)
+        if regles.get("base") and ancienne and base.existe(instance.base):
+            print("Copie de la base.", flush=True)
+            base.copier(instance, ancienne)
+            copie = True
         neuve = preparer_la_base(instance, regles, instance.versions / commit)
         activer(instance, commit, regles, avant=True)
     except Refus as refus:
         print(refus, file=sys.stderr, flush=True)
-        service.arreter(instance)
+        # Le retour en arrière va au bout, même si l'arrêt échoue à nouveau.
+        with contextlib.suppress(Refus):
+            service.arreter(instance)
         if neuve:
             base.effacer(instance)
         if copie:
@@ -256,8 +277,9 @@ def elaguer(instance: Instance) -> None:
     for commit in reversed(machine.historique(instance)):
         if commit not in gardees and len(gardees) < machine.VERSIONS_GARDEES:
             gardees.append(commit)
-    for version in instance.versions.iterdir():
-        if version.name not in gardees:
-            machine.effacer(version)
+    for dossier in (instance.versions, instance.dossier / "servis"):
+        for version in dossier.iterdir() if dossier.is_dir() else []:
+            if version.name not in gardees:
+                machine.effacer(version)
     if base.existe(instance.base):
         base.elaguer_les_copies(instance, set(gardees))
