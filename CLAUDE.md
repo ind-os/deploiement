@@ -5,7 +5,7 @@ Ce dépôt porte l'outil de déploiement d'Indos : un programme en Python qui vi
 ```text
 bin/deploiement   le programme : chaque sous-commande dit en tête ce qu'elle fait
 deploiement/      son code, un module par chose
-crochets/         le crochet pre-receive des dépôts nus de la machine
+crochets/         les crochets pre-receive et post-receive des dépôts nus de la machine
 tests/            ses tests
 ```
 
