@@ -1,0 +1,3 @@
+#!/bin/sh
+# Le crochet de chaque dépôt nu de la machine : la version poussée sur main se met en service avant que la branche n'avance.
+exec "$(dirname "$(readlink -f "$0")")/../bin/deploiement" recevoir
