@@ -203,7 +203,6 @@ Chaque OS a son compte Unix, `os-<os>`, sous lequel se lit, se construit et tour
 ## À éprouver
 
 - **Une machine derrière un NAT** : `etat` compare le DNS de chaque adresse aux adresses de ses interfaces, et alerterait sans fin.
-- **Le timer de nuit**, joué par systemd, et une sauvegarde tuée en route : le verrou que restic laisse, et la nuit suivante.
 
 ## Développer l'outil
 
