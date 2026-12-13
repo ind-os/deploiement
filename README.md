@@ -33,7 +33,7 @@ adresses   = ["backoffice", "site"]  # le nom de chaque adresse d'un OS qui en a
 
 Une page HTML seule tient en une ligne : `servir = "."`. Le dossier servi peut naître de `construire`, `servir = "dist"` par exemple : une fois construit, root le copie, sans suivre aucun lien, et Caddy sert la copie. Un lien qui sort du dossier servi refuse la version.
 
-**Les outils de l'OS** se déclarent dans un `mise.toml`, à côté : `node = "24"`, `python = "3.13"`. mise les installe sous le compte de l'OS, et chaque commande d'`os.toml` se joue avec eux. La machine n'a aucun runtime à elle ; seule la section `[tools]` du fichier compte, et l'outil ne donne jamais l'accord de mise à ce qui exécuterait du code.
+**Les outils de l'OS** se déclarent dans un `mise.toml`, à côté : `node = "24"`, `python = "3.13"`. mise les installe sous le compte de l'OS, et chaque commande d'`os.toml` se joue avec eux. La machine n'a aucun runtime à elle ; seule la section `[tools]` du fichier compte, et l'outil ne donne jamais l'accord de mise à ce qui exécuterait du code. Un outil dont l'éditeur refuse le téléchargement à l'adresse IPv6 de la machine, Go depuis certains hébergeurs, ne s'installe pas, et `mise.toml` n'y peut rien : la machine le reçoit une fois réglée pour sortir en IPv4 d'abord, par la ligne `precedence ::ffff:0:0/96  100` de son `/etc/gai.conf`.
 
 **L'environnement de l'OS** porte, pour chacune de ses commandes :
 
@@ -203,7 +203,6 @@ Chaque OS a son compte Unix, `os-<os>`, sous lequel se lit, se construit et tour
 ## À éprouver
 
 - **Une machine derrière un NAT** : `etat` compare le DNS de chaque adresse aux adresses de ses interfaces, et alerterait sans fin.
-- **Un outil dont l'éditeur refuse le téléchargement à l'adresse IPv6 de la machine** ne s'installe pas par mise (vu avec Go), et `mise.toml` ne peut pas le régler.
 
 ## Développer l'outil
 
