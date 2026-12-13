@@ -182,7 +182,10 @@ def sauvegarder(os_: str) -> None:
                 shutil.copy2(instance.reglages / nom, dossier / "reglages" / nom)
         chemins = [str(dossier)] + ([str(instance.donnees)] if instance.donnees.is_dir() else [])
         commit = mise_en_service.en_service(instance)
-        etapes = (["backup", "--quiet", "--tag", (commit or "sans-version")[:12], *chemins],
+        # Un restic tué laisse son verrou dans le dépôt, qui bloque les suivants : unlock efface ceux qui sont
+        # périmés, d'un processus mort de cette machine ou vieux de plus de 30 minutes, jamais un verrou vivant.
+        etapes = (["unlock"],
+                  ["backup", "--quiet", "--tag", (commit or "sans-version")[:12], *chemins],
                   ["forget", "--quiet", "--prune", *GARDER],
                   ["check", "--quiet"])
         for etape in etapes:
