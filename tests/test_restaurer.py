@@ -1,6 +1,8 @@
 import contextlib
 import io
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from deploiement import Refus, sauvegardes
@@ -86,3 +88,27 @@ class Restaurer(unittest.TestCase):
         with self.assertRaisesRegex(Refus, "n'a pas de version en service"):
             self.remettre(self.etape(sauvegardes.BASE, "la base échoue"))
         self.mise_en_service.activer.assert_not_called()
+
+
+class LireLInstantane(unittest.TestCase):
+    """La lecture du dépôt, restic remplacé par une doublure : unlock efface les verrous périmés avant restore."""
+
+    def setUp(self):
+        dossiers = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (dossiers / "monos").mkdir()
+        self.enterContext(mock.patch.object(sauvegardes.machine, "DOSSIERS", dossiers))
+        self.restic = self.enterContext(mock.patch.object(sauvegardes, "restic"))
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+
+    def test_unlock_se_joue_avant_restore(self):
+        self.restic.side_effect = lambda os_, *etape: mock.Mock(returncode=0 if etape[0] == "unlock" else 1,
+                                                                stderr="lecture refusée")
+        with self.assertRaisesRegex(Refus, "restic restore échoue : lecture refusée"):
+            sauvegardes.restaurer("monos", "latest")
+        self.assertEqual([appel.args[1] for appel in self.restic.call_args_list], ["unlock", "restore"])
+
+    def test_un_unlock_qui_echoue_ne_lit_rien(self):
+        self.restic.return_value = mock.Mock(returncode=1, stderr="dépôt injoignable")
+        with self.assertRaisesRegex(Refus, "restic unlock échoue : dépôt injoignable"):
+            sauvegardes.restaurer("monos", "latest")
+        self.assertEqual(self.restic.call_count, 1)

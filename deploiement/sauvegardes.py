@@ -227,9 +227,12 @@ def restaurer(os_: str, instantane: str) -> None:
     machine.effacer(cible)
     cible.mkdir(mode=0o700)
     try:
-        lu = restic(os_, "restore", instantane, "--target", str(cible))
-        if lu.returncode != 0:
-            raise Refus(f"restic restore échoue : {lu.stderr.strip()}")
+        # restore prend un verrou partagé, que bloque un verrou exclusif : celui d'une machine morte en pleine
+        # sauvegarde, justement quand on restaure ailleurs. unlock efface ceux qui sont périmés, jamais un verrou vivant.
+        for etape in (["unlock"], ["restore", instantane, "--target", str(cible)]):
+            lu = restic(os_, *etape)
+            if lu.returncode != 0:
+                raise Refus(f"restic {etape[0]} échoue : {lu.stderr.strip()}")
         # L'instantané porte les chemins de la machine qui l'a pris, les mêmes pour un même OS.
         source = cible / str(a_envoyer(os_)).lstrip("/")
         donnees = cible / str(instance.donnees).lstrip("/")
