@@ -242,7 +242,7 @@ def restaurer(os_: str, instantane: str) -> None:
         etapes = ([(BASE, lambda: base.remplacer(instance, restauree))] if restauree else []) \
             + ([("son dossier donnees", lambda: remettre_les_donnees(instance, donnees))] if donnees.is_dir() else []) \
             + [("ses secrets et ses adresses", lambda: remettre_les_reglages(os_, source / "reglages"))]
-        remettre(instance, etapes)
+        remettre(instance, etapes, "La restauration")
     finally:
         machine.effacer(cible)
     commit = mise_en_service.en_service(instance)
@@ -260,7 +260,7 @@ def restaurer(os_: str, instantane: str) -> None:
         print(f"Il n'a pas de version en service : git push deploiement@<machine>:{os_} main")
 
 
-def remettre(instance: Instance, etapes: list) -> None:
+def remettre(instance: Instance, etapes: list, geste: str) -> None:
     """Arrête l'OS et joue chaque étape, nommée par ce qu'elle remet. Si l'une échoue, la version en service repart,
     sans retour en arrière : une base déjà remplacée le reste. Le refus dit ce qui est remis et ce qui ne l'est pas."""
     faites, interrompue = [], None
@@ -274,17 +274,21 @@ def remettre(instance: Instance, etapes: list) -> None:
     except Refus as refus:
         touchees = faites + [interrompue]
         restantes = [nom for nom, _ in etapes if nom not in touchees]
-        bilan = [f"La restauration de l'OS {instance.os} s'arrête : {refus}",
+        try:
+            reparti = repartir(instance, avant=BASE in touchees)
+        except Refus as arrete:
+            reparti = str(arrete)
+        bilan = [f"{geste} de l'OS {instance.os} s'arrête : {refus}",
                  f"Remis : {', '.join(faites)}." if faites else "Rien n'est remis.",
                  f"Interrompu en route : {interrompue}." if interrompue else "",
                  f"Pas remis : {', '.join(restantes)}." if restantes else "",
-                 repartir(instance, avant=BASE in touchees)]
+                 reparti]
         raise Refus("\n".join(ligne for ligne in bilan if ligne)) from None
 
 
 def repartir(instance: Instance, avant: bool) -> str:
-    """Redémarre la version en service ; avant se joue sur une base que la restauration a touchée. Rend ce qui s'est
-    passé, pour le refus."""
+    """Redémarre la version en service ; avant se joue sur une base qu'un geste a touchée. Rend ce qui s'est passé ; une
+    version qui ne repart pas se refuse, en disant comment la relancer."""
     commit = mise_en_service.en_service(instance)
     if not commit:
         return f"{instance.dit} n'a pas de version en service : git push deploiement@<machine>:{instance.os} main"
@@ -292,8 +296,8 @@ def repartir(instance: Instance, avant: bool) -> str:
         mise_en_service.activer(instance, commit, mise_en_service.lire_regles(instance, instance.versions / commit),
                                 avant=avant)
     except Refus as refus:
-        return (f"{instance.dit} est arrêté : {commit[:7]} ne repart pas : {refus}\n"
-                f"Il se relance par : ssh deploiement@<machine> {instance.os} relancer")
+        raise Refus(f"{instance.dit} est arrêté : {commit[:7]} ne repart pas : {refus}\n"
+                    f"Il se relance par : ssh deploiement@<machine> {instance.os} relancer") from None
     return f"{instance.dit} tourne à nouveau, sur {commit[:7]}."
 
 
@@ -314,7 +318,7 @@ def verifier_les_adresses(os_: str, reglages: Path) -> None:
 def lire_la_base(instance: Instance, copie: Path) -> str:
     """Remplit de sa copie une base neuve, à côté de celle de l'instance et à son compte. pg_restore se joue sous ce
     compte : ce que la copie fait jouer à Postgres tourne avec ses droits, jamais en superutilisateur. Rend son nom."""
-    print("Restauration de la base.", flush=True)
+    print("Lecture de la copie de la base.", flush=True)
     nom = f"{instance.base}.restauration"
     base.sql(f'drop database if exists "{nom}" with (force)')
     base.creer(instance, nom)
