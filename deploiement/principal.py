@@ -86,18 +86,16 @@ def geste(niveau: str, portee: str, commande: str) -> None:
 def mettre_en_service(os_: str, commit: str, apercu: str | None = None) -> None:
     """En root, par le crochet pre-receive : l'OS, ou l'aperçu ouvert qu'il nomme."""
     machine.exiger_root()
-    machine.exiger(os_)
     instance = Instance(os_, apercu)
-    if apercu and not machine.ouvert(instance):
-        raise Refus(f"{instance.dit} n'est pas ouvert.")
     with machine.verrou(os_):
+        if apercu and not machine.ouvert(instance):
+            raise Refus(f"{instance.dit} n'est pas ouvert.")
         mise_en_service.mettre_en_service(instance, commit, sys.stdin.buffer)
 
 
 def suivre(os_: str, apercu: str, commit: str) -> None:
     """En root, par le crochet post-receive."""
     machine.exiger_root()
-    machine.exiger(os_)
     with machine.verrou(os_):
         apercus.suivre(os_, apercu, commit, sys.stdin.buffer)
 

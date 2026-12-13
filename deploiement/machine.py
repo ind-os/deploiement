@@ -240,9 +240,12 @@ def copier_le_dossier(fd: int, cible: Path) -> None:
 
 @contextmanager
 def verrou(os_: str):
-    """Un seul geste à la fois sur un OS et ses aperçus : un push, une adresse ou un secret posé s'attendent."""
+    """Un seul geste à la fois sur un OS et ses aperçus : un push, une adresse ou un secret posé s'attendent. L'OS
+    existe encore une fois le verrou pris : un geste qui a attendu la fin d'un retirer s'arrête là."""
+    exiger(os_)
     with open(REGLAGES / os_ / ".verrou", "w") as fichier:
         fcntl.flock(fichier, fcntl.LOCK_EX)
+        exiger(os_)
         yield
 
 
