@@ -71,6 +71,8 @@ ssh deploiement@<machine> monos erreurs ma-branche                  # celles d'u
 ssh deploiement@<machine> monos revenir                             # la version précédente, sans la reconstruire
 ssh deploiement@<machine> monos revenir --avec-la-base              # avec la base d'avant sa bascule
 ssh deploiement@<machine> monos relancer                            # redémarre l'OS ; relancer ma-branche, un aperçu
+pg_dump -Fc mabase | ssh deploiement@<machine> monos importer base  # remplace la base par cette copie
+tar -C /chemin/du/dossier -c . | ssh deploiement@<machine> monos importer donnees  # remplace le dossier donnees
 ssh deploiement@<machine> monos retirer monos                       # efface l'OS de la machine ; son nom se répète
 ```
 
@@ -81,6 +83,8 @@ ssh deploiement@<machine> monos retirer monos                       # efface l'O
 - **`retirer`** efface l'OS de la machine : son programme, ses adresses, ses bases, ses aperçus, ses dossiers, ses réglages et les clés qui ne valent que pour lui. Ses sauvegardes restent dans leur dépôt. Rejoué après un échec, il reprend où il s'est arrêté.
 - **`relancer`** redémarre un OS arrêté ou figé, et attend qu'il réponde ; une clé qui livre le joue.
 - **`revenir --avec-la-base`** perd ce qui a été écrit dans la base depuis la bascule. La branche `main` de la machine revient au commit remis.
+- **`importer base`** lit sur l'entrée standard une copie au format de `pg_dump -Fc`, d'un Postgres de même version ou plus ancien ; **`importer donnees`**, une archive tar du contenu d'un dossier. Chacun se joue comme `restaurer` : la copie se lit à côté, l'OS tournant encore, et une copie illisible le laisse tel qu'il était ; puis l'OS s'arrête, sa base ou son dossier `donnees` est remplacé, et la version en service repart, après `avant` pour une base. Un OS sans version reçoit ses imports avant son premier push, qui les retrouve.
+- **Une copie importée vient d'ailleurs** : `pg_restore` la lit sous le compte de l'OS, sans ses propriétaires ni ses droits, et l'archive s'ouvre sous ce compte, dans un dossier à côté. Le `/` de tête de ses noms s'ôte ; un nom qui porte `..`, un lien qui sort du dossier ou un fichier spécial la refusent, et rien n'y garde de propriétaire ni de bit setuid.
 
 ## Mettre en service
 
@@ -99,7 +103,7 @@ Un OS qui sert un dossier bascule sans arrêt. La branche `main` de la machine n
 
 ## La base
 
-Un OS qui dit `base = "postgres"` a sa base, `os-<os>`, créée au premier push. Son rôle Postgres porte le nom de son compte Unix, en est le seul propriétaire, et y entre par le socket de la machine, sans mot de passe. Aucun autre OS ne s'y connecte. Le schéma et les migrations restent à l'OS : `avant`, ou son démarrage.
+Un OS qui dit `base = "postgres"` a sa base, `os-<os>`, créée au premier push, ou par `importer base`. Son rôle Postgres porte le nom de son compte Unix, en est le seul propriétaire, et y entre par le socket de la machine, sans mot de passe. Aucun autre OS ne s'y connecte. Le schéma et les migrations restent à l'OS : `avant`, ou son démarrage.
 
 ## Les sauvegardes
 
@@ -134,6 +138,17 @@ ssh deploiement@<neuve> monos sauvegarder           # la machine neuve prend la 
 L'ancienne machine, elle, cesse de sauvegarder l'OS quand il s'y retire : `ssh deploiement@<ancienne> monos retirer monos`.
 
 Ses adresses répondent sur la machine neuve quand leur DNS y mène.
+
+**Reprendre un OS qui tourne ailleurs**, sans sauvegarde de l'outil, passe par une copie de sa base et une archive de son dossier `donnees`, importées avant le premier push : son `avant` joue les migrations sur la base importée.
+
+```bash
+ssh deploiement@<machine> monos creer
+ssh deploiement@<machine> monos adresse poser monos.exemple.ch
+echo "$VALEUR" | ssh deploiement@<machine> monos secret poser SMTP_MOT_DE_PASSE
+pg_dump -Fc mabase | ssh deploiement@<machine> monos importer base
+tar -C /chemin/du/dossier -c . | ssh deploiement@<machine> monos importer donnees
+git push deploiement@<machine>:monos main
+```
 
 ## L'état et la surveillance
 

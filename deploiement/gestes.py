@@ -3,7 +3,8 @@
 import getpass
 import sys
 
-from deploiement import Refus, apercus, base, caddy, cles, etat, machine, mise_en_service, noms, sauvegardes, service
+from deploiement import (Refus, apercus, base, caddy, cles, etat, importation, machine, mise_en_service, noms,
+                         sauvegardes, service)
 from deploiement.machine import Instance
 
 AIDE = """Les gestes, par ssh deploiement@<machine> :
@@ -33,6 +34,9 @@ AIDE = """Les gestes, par ssh deploiement@<machine> :
   <os> sauvegarder                         sauvegarde l'OS tout de suite ; un timer le fait chaque nuit
   <os> restaurer [<instantané>]            remet la base, donnees, les secrets et les adresses de la dernière
                                            sauvegarde, ou d'un instantané ; ce qui a été écrit depuis est perdu
+  <os> importer base                       remplace la base par la copie que porte l'entrée standard, au format de
+                                           pg_dump -Fc ; avant se joue sur elle
+  <os> importer donnees                    remplace le dossier donnees par l'archive tar que porte l'entrée standard
   [<os>] etat                              l'état de chaque OS, ou d'un seul, et de la machine
   <os> erreurs [<branche>]                 les erreurs des dernières 24 heures de l'OS, ou de l'aperçu d'une branche
   surveillance poser|retirer               l'adresse qu'appelle la machine toutes les cinq minutes quand elle va
@@ -253,6 +257,8 @@ def jouer(os_: str | None, geste: str, mots: list[str]) -> None:
                 return sauvegardes.jouer(os_, mots)
             case "sauvegarder", []:
                 return sauvegardes.sauvegarder(os_)
+            case "importer", _:
+                return importation.importer(os_, mots)
             case "restaurer", ([] | [_]):
                 return sauvegardes.restaurer(os_, mots[0] if mots else "latest")
             case "relancer", _:

@@ -33,7 +33,7 @@ class Restaurer(unittest.TestCase):
         return nom, jouer
 
     def remettre(self, *etapes):
-        sauvegardes.remettre(self.instance, list(etapes))
+        sauvegardes.remettre(self.instance, list(etapes), "La restauration")
 
     def test_chaque_etape_se_joue_l_os_arrete(self):
         self.remettre(self.etape(sauvegardes.BASE), self.etape("ses secrets et ses adresses"))
