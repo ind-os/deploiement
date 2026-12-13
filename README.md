@@ -146,7 +146,7 @@ ssh -t deploiement@<machine> surveillance poser       # l'adresse se tape masqu�
 ssh deploiement@<machine> surveillance retirer
 ```
 
-`erreurs` montre ce que le programme d'un OS écrit sur sa sortie d'erreur, et ce que systemd dit de ses pannes, sur les dernières 24 heures.
+`erreurs` montre ce que le programme d'un OS écrit sur sa sortie d'erreur, et ce que systemd dit de ses pannes, sur les dernières 24 heures. Un programme qui écrit aussi ses journaux ordinaires sur sa sortie d'erreur, comme gunicorn ou le paquet `log` de Go, les y montre tous : il les règle vers sa sortie standard, ou à un niveau plus haut.
 
 ## Les aperçus
 
@@ -154,7 +154,7 @@ Un aperçu est l'OS d'une branche, servi à côté de l'OS, pour la voir avant d
 
 - **Son adresse** naît sous le domaine des aperçus de l'OS, que `adresse poser --apercus` pose : `ma-branche.apercus.exemple.ch`, ou `ma-branche.site.apercus.exemple.ch` pour l'adresse `site` d'un OS qui nomme les siennes. Le DNS de ce domaine mène tous ses sous-domaines à la machine.
 - **Son nom** est celui de la branche, en minuscules, chaque autre caractère devenu un tiret : `Fix/Envoi_2` donne `fix-envoi-2`. Deux branches qui donnent le même nom ne s'ouvrent pas ensemble.
-- **Sa base** naît vide à l'ouverture, et `demo` la remplit. Les aperçus d'un OS tournent sous un compte à eux, `ap-<os>`, qui n'entre ni dans la base ni dans les secrets du service.
+- **Sa base** naît vide à l'ouverture, et `demo` la remplit. `demo` se joue avant `avant`, sur une base sans aucune table : c'est `demo` qui y crée ce dont il a besoin. Les aperçus d'un OS tournent sous un compte à eux, `ap-<os>`, qui n'entre ni dans la base ni dans les secrets du service.
 - **Il suit chaque push de sa branche** : un aperçu construit bascule comme l'OS, et un push refusé le laisse tel qu'il tournait. Effacer la branche sur la machine ferme son aperçu.
 
 **Un aperçu à chaud** tourne par `dev`, dans un dossier que chaque push met à jour sur place : les fichiers de la branche y entrent, ceux qu'elle ne porte plus en sortent, et seul un fichier au contenu changé s'écrit, si bien que `dev` recharge la page en une seconde. Ce que la branche ne suit pas, comme les dépendances installées, reste. `construire` s'y joue à l'ouverture. Seul le lien que donne `apercu ouvrir --a-chaud`, porteur de sa clé, l'ouvre ; il pose un cookie, et sans lui l'aperçu répond 403. Ouvrir l'aperçu sans `--a-chaud` le remet construit.
@@ -203,6 +203,7 @@ Chaque OS a son compte Unix, `os-<os>`, sous lequel se lit, se construit et tour
 ## À éprouver
 
 - **Une machine derrière un NAT** : `etat` compare le DNS de chaque adresse aux adresses de ses interfaces, et alerterait sans fin.
+- **Un outil dont l'éditeur refuse le téléchargement à l'adresse IPv6 de la machine** ne s'installe pas par mise (vu avec Go), et `mise.toml` ne peut pas le régler.
 
 ## Développer l'outil
 
