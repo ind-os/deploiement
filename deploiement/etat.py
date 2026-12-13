@@ -2,7 +2,9 @@
 
 etat vérifie que chaque OS tourne et répond à chacune de ses adresses, appelée depuis la machine par Caddy et son
 certificat, et que son nom mène à la machine ; que sa sauvegarde a moins de 26 heures, quand il a une destination ; que
-la mémoire et le disque tiennent. Les aperçus se disent, sans compter : un aperçu en panne n'alerte personne.
+la mémoire et le disque tiennent. Les aperçus se disent, sans compter : un aperçu en panne n'alerte personne. Un OS sans
+version, qu'aucun push n'a encore mis en service, se dit aussi sans compter : ses adresses ne peuvent pas encore
+répondre. Un redémarrage qu'attend une mise à jour se dit, sans compter : la machine marche.
 
 Toutes les cinq minutes, un timer joue surveiller : si la machine va bien, elle appelle l'adresse de surveillance,
 posée par surveillance poser ; sinon elle se tait, et le service de surveillance avertit. Une machine morte se tait
@@ -23,6 +25,9 @@ from deploiement import Refus, machine, mise_en_service, noms, sauvegardes, serv
 from deploiement.machine import Instance
 
 SURVEILLANCE = machine.REGLAGES / "surveillance"
+MEMOIRE = Path("/proc/meminfo")
+# Ubuntu pose ce fichier quand une mise à jour attend un redémarrage, et y nomme ses paquets à côté.
+REDEMARRAGE = Path("/var/run/reboot-required")
 # Les seuils au-delà desquels la machine souffre.
 RETARD_DE_SAUVEGARDE = 26 * 3600
 MEMOIRE_MINIMUM = 500
@@ -54,7 +59,8 @@ def verifier_l_adresse(domaine: str, locales: set[str]) -> tuple[str, bool]:
 
 
 def etat_d_une_instance(instance: Instance, locales: set[str]) -> tuple[list[str], list[str]]:
-    """Les lignes d'une instance, et ce dont elle souffre."""
+    """Les lignes d'une instance, et ce dont elle souffre. Une instance sans version ne souffre pas : ses adresses ne
+    répondent qu'après son premier push, et qui pousse sait qu'il a échoué."""
     souffre = []
     commit = mise_en_service.en_service(instance)
     a_chaud = (instance.reglages / "a-chaud").exists()
@@ -73,7 +79,7 @@ def etat_d_une_instance(instance: Instance, locales: set[str]) -> tuple[list[str
     for domaine in sorted(machine.adresses(instance).values()):
         reponse, bien = verifier_l_adresse(domaine, locales)
         lignes.append(f"{'':<4}https://{domaine}/  {reponse}")
-        if not bien:
+        if not bien and marche != "sans version":
             souffre.append(f"{domaine} {reponse}")
     return lignes, souffre
 
@@ -100,12 +106,16 @@ def etat_d_un_os(os_: str, locales: set[str]) -> tuple[list[str], list[str]]:
 
 
 def etat_de_la_machine() -> tuple[list[str], list[str]]:
-    memoire = next(int(l.split()[1]) // 1024 for l in Path("/proc/meminfo").read_text().splitlines()
+    memoire = next(int(l.split()[1]) // 1024 for l in MEMOIRE.read_text().splitlines()
                    if l.startswith("MemAvailable:"))
     disque = shutil.disk_usage("/")
     part = round(100 * disque.used / disque.total)
     lignes = [f"machine{'':<21} mémoire disponible {memoire} Mo, disque utilisé {part} %",
               f"machine{'':<21} surveillance " + ("posée" if SURVEILLANCE.exists() else "non posée")]
+    if REDEMARRAGE.exists():
+        paquets = sorted(set((machine.lire(REDEMARRAGE.with_suffix(".pkgs")) or "").split()))
+        lignes.append(f"machine{'':<21} redémarrage attendu par une mise à jour"
+                      + (f" : {', '.join(paquets)}" if paquets else ""))
     souffre = []
     if memoire < MEMOIRE_MINIMUM:
         souffre.append(f"mémoire disponible sous {MEMOIRE_MINIMUM} Mo")

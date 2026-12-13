@@ -137,7 +137,7 @@ Ses adresses répondent sur la machine neuve quand leur DNS y mène.
 
 ## L'état et la surveillance
 
-`etat` vérifie, sans rien changer, que chaque OS tourne et répond à chacune de ses adresses, appelée depuis la machine par Caddy et son certificat, et que son nom mène à la machine ; que sa sauvegarde a moins de 26 heures ; que la mémoire disponible dépasse 500 Mo et que le disque est utilisé à moins de 80 %. Il dit ses aperçus sans les compter : un aperçu en panne n'alerte personne. `<os> etat` ne regarde qu'un OS.
+`etat` vérifie, sans rien changer, que chaque OS tourne et répond à chacune de ses adresses, appelée depuis la machine par Caddy et son certificat, et que son nom mène à la machine ; que sa sauvegarde a moins de 26 heures ; que la mémoire disponible dépasse 500 Mo et que le disque est utilisé à moins de 80 %. Il dit ses aperçus sans les compter : un aperçu en panne n'alerte personne. Un OS sans version, qu'aucun push n'a encore mis en service, se dit lui aussi sans compter : ses adresses ne répondent qu'après le premier push. Une mise à jour qui attend un redémarrage de la machine se dit, sans compter : la machine marche, et rien ne la redémarre seule. `<os> etat` ne regarde qu'un OS. Chaque `etat`, et la surveillance toutes les cinq minutes, appellent la racine `/` de chaque adresse : elle ne doit rien écrire.
 
 Toutes les cinq minutes, si la machine va bien, elle appelle l'adresse de surveillance ; sinon elle se tait, et le service de surveillance avertit. Une machine morte se tait aussi. Tout service qui attend un appel HTTP convient, Healthchecks.io par exemple :
 
