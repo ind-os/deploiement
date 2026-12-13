@@ -32,6 +32,8 @@ from deploiement.machine import Instance
 REGLAGES_SAUVEGARDES = ("adresses", "domaine-apercus", "secrets", "secrets-apercus")
 GARDER = ["--keep-daily", "7", "--keep-weekly", "4", "--keep-monthly", "12"]
 CACHE = Path("/var/cache/deploiement/restic")
+# Le nom de l'étape de restauration qui remplace la base.
+BASE = "sa base"
 
 
 def cle(os_: str) -> Path:
@@ -180,7 +182,10 @@ def sauvegarder(os_: str) -> None:
                 shutil.copy2(instance.reglages / nom, dossier / "reglages" / nom)
         chemins = [str(dossier)] + ([str(instance.donnees)] if instance.donnees.is_dir() else [])
         commit = mise_en_service.en_service(instance)
-        etapes = (["backup", "--quiet", "--tag", (commit or "sans-version")[:12], *chemins],
+        # Un restic tué laisse son verrou dans le dépôt, qui bloque les suivants : unlock efface ceux qui sont
+        # périmés, d'un processus mort de cette machine ou vieux de plus de 30 minutes, jamais un verrou vivant.
+        etapes = (["unlock"],
+                  ["backup", "--quiet", "--tag", (commit or "sans-version")[:12], *chemins],
                   ["forget", "--quiet", "--prune", *GARDER],
                   ["check", "--quiet"])
         for etape in etapes:
@@ -234,14 +239,10 @@ def restaurer(os_: str, instantane: str) -> None:
         verifier_les_adresses(os_, source / "reglages")
         # La base se remplit à côté, l'OS tournant encore : une copie illisible le laisse tel qu'il était.
         restauree = (source / "base.dump").exists() and lire_la_base(instance, source / "base.dump")
-        service.arreter(instance)
-        if restauree:
-            base.remplacer(instance, restauree)
-        if donnees.is_dir():
-            instance.donnees.mkdir(mode=0o700, exist_ok=True)
-            machine.jouer(["rsync", "-a", "--delete", f"{donnees}/", f"{instance.donnees}/"])
-            machine.jouer(["chown", "-R", "-h", f"{instance.compte}:{instance.compte}", instance.donnees])
-        remettre_les_reglages(os_, source / "reglages")
+        etapes = ([(BASE, lambda: base.remplacer(instance, restauree))] if restauree else []) \
+            + ([("son dossier donnees", lambda: remettre_les_donnees(instance, donnees))] if donnees.is_dir() else []) \
+            + [("ses secrets et ses adresses", lambda: remettre_les_reglages(os_, source / "reglages"))]
+        remettre(instance, etapes)
     finally:
         machine.effacer(cible)
     commit = mise_en_service.en_service(instance)
@@ -257,6 +258,49 @@ def restaurer(os_: str, instantane: str) -> None:
     print(f"L'OS {os_} est restauré : sa base, son dossier donnees, ses secrets et ses adresses.")
     if not commit:
         print(f"Il n'a pas de version en service : git push deploiement@<machine>:{os_} main")
+
+
+def remettre(instance: Instance, etapes: list) -> None:
+    """Arrête l'OS et joue chaque étape, nommée par ce qu'elle remet. Si l'une échoue, la version en service repart,
+    sans retour en arrière : une base déjà remplacée le reste. Le refus dit ce qui est remis et ce qui ne l'est pas."""
+    faites, interrompue = [], None
+    try:
+        service.arreter(instance)
+        for nom, etape in etapes:
+            interrompue = nom
+            etape()
+            faites.append(nom)
+            interrompue = None
+    except Refus as refus:
+        touchees = faites + [interrompue]
+        restantes = [nom for nom, _ in etapes if nom not in touchees]
+        bilan = [f"La restauration de l'OS {instance.os} s'arrête : {refus}",
+                 f"Remis : {', '.join(faites)}." if faites else "Rien n'est remis.",
+                 f"Interrompu en route : {interrompue}." if interrompue else "",
+                 f"Pas remis : {', '.join(restantes)}." if restantes else "",
+                 repartir(instance, avant=BASE in touchees)]
+        raise Refus("\n".join(ligne for ligne in bilan if ligne)) from None
+
+
+def repartir(instance: Instance, avant: bool) -> str:
+    """Redémarre la version en service ; avant se joue sur une base que la restauration a touchée. Rend ce qui s'est
+    passé, pour le refus."""
+    commit = mise_en_service.en_service(instance)
+    if not commit:
+        return f"{instance.dit} n'a pas de version en service : git push deploiement@<machine>:{instance.os} main"
+    try:
+        mise_en_service.activer(instance, commit, mise_en_service.lire_regles(instance, instance.versions / commit),
+                                avant=avant)
+    except Refus as refus:
+        return (f"{instance.dit} est arrêté : {commit[:7]} ne repart pas : {refus}\n"
+                f"Il se relance par : ssh deploiement@<machine> {instance.os} relancer")
+    return f"{instance.dit} tourne à nouveau, sur {commit[:7]}."
+
+
+def remettre_les_donnees(instance: Instance, donnees: Path) -> None:
+    instance.donnees.mkdir(mode=0o700, exist_ok=True)
+    machine.jouer(["rsync", "-a", "--delete", f"{donnees}/", f"{instance.donnees}/"])
+    machine.jouer(["chown", "-R", "-h", f"{instance.compte}:{instance.compte}", instance.donnees])
 
 
 def verifier_les_adresses(os_: str, reglages: Path) -> None:

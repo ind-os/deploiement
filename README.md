@@ -117,7 +117,8 @@ ssh deploiement@<machine> monos restaurer             # la dernière sauvegarde 
 
 - **`sauvegarde poser`** crée le dépôt restic s'il n'existe pas, et y fait aussitôt la première sauvegarde. D'un dépôt qui existe, il vérifie que la clé de l'OS l'ouvre, et la machine n'y sauvegarde qu'après un premier `sauvegarder` joué sur elle : deux machines n'écrivent dans un même dépôt que si on l'a décidé. `etat` alerte tant qu'elle manque.
 - **`pg_dump` et `pg_restore`** se jouent sous le compte de l'OS, jamais en superutilisateur.
-- **`restaurer`** remplit d'abord une base à côté, l'OS tournant encore : une copie illisible le laisse tel qu'il était. Puis il arrête l'OS, remplace sa base, remet `donnees`, les secrets et les adresses, joue `avant` et redémarre la version en service. Ce qui a été écrit depuis la sauvegarde est perdu.
+- **`restaurer`** remplit d'abord une base à côté, l'OS tournant encore : une copie illisible le laisse tel qu'il était. Puis il arrête l'OS, remplace sa base, remet `donnees`, les secrets et les adresses, joue `avant` et redémarre la version en service. Ce qui a été écrit depuis la sauvegarde est perdu. Si l'une de ces étapes échoue, la version en service repart, et le refus dit ce qui est remis et ce qui ne l'est pas : une base déjà remplacée le reste.
+- **Une sauvegarde interrompue**, restic tué en route, ne bloque pas la suivante : chaque sauvegarde efface d'abord, par `restic unlock`, les verrous périmés du dépôt, ceux d'un processus mort de cette machine ou vieux de plus de 30 minutes.
 - **Restaurer sur une autre machine** est aussi le geste qui déplace un OS. La machine qui le reçoit a le même Postgres, ou un plus récent :
 
 ```bash
@@ -202,7 +203,6 @@ Chaque OS a son compte Unix, `os-<os>`, sous lequel se lit, se construit et tour
 ## À éprouver
 
 - **Une machine derrière un NAT** : `etat` compare le DNS de chaque adresse aux adresses de ses interfaces, et alerterait sans fin.
-- **Le timer de nuit**, joué par systemd, et une sauvegarde tuée en route : le verrou que restic laisse, et la nuit suivante.
 
 ## Développer l'outil
 
