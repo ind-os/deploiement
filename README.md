@@ -33,7 +33,7 @@ adresses   = ["backoffice", "site"]  # le nom de chaque adresse d'un OS qui en a
 
 Une page HTML seule tient en une ligne : `servir = "."`. Le dossier servi peut naître de `construire`, `servir = "dist"` par exemple : une fois construit, root le copie, sans suivre aucun lien, et Caddy sert la copie. Un lien qui sort du dossier servi refuse la version.
 
-**Les outils de l'OS** se déclarent dans un `mise.toml`, à côté : `node = "24"`, `python = "3.13"`. mise les installe sous le compte de l'OS, et chaque commande d'`os.toml` se joue avec eux. La machine n'a aucun runtime à elle ; seule la section `[tools]` du fichier compte, et l'outil ne donne jamais l'accord de mise à ce qui exécuterait du code.
+**Les outils de l'OS** se déclarent dans un `mise.toml`, à côté : `node = "24"`, `python = "3.13"`. mise les installe sous le compte de l'OS, et chaque commande d'`os.toml` se joue avec eux. La machine n'a aucun runtime à elle ; seule la section `[tools]` du fichier compte, et l'outil ne donne jamais l'accord de mise à ce qui exécuterait du code. Un outil dont l'éditeur refuse le téléchargement à l'adresse IPv6 de la machine, Go depuis certains hébergeurs, ne s'installe pas, et `mise.toml` n'y peut rien : la machine le reçoit une fois réglée pour sortir en IPv4 d'abord, par la ligne `precedence ::ffff:0:0/96  100` de son `/etc/gai.conf`.
 
 **L'environnement de l'OS** porte, pour chacune de ses commandes :
 
@@ -118,7 +118,7 @@ ssh deploiement@<machine> monos restaurer             # la dernière sauvegarde 
 - **`sauvegarde poser`** crée le dépôt restic s'il n'existe pas, et y fait aussitôt la première sauvegarde. D'un dépôt qui existe, il vérifie que la clé de l'OS l'ouvre, et la machine n'y sauvegarde qu'après un premier `sauvegarder` joué sur elle : deux machines n'écrivent dans un même dépôt que si on l'a décidé. `etat` alerte tant qu'elle manque.
 - **`pg_dump` et `pg_restore`** se jouent sous le compte de l'OS, jamais en superutilisateur.
 - **`restaurer`** remplit d'abord une base à côté, l'OS tournant encore : une copie illisible le laisse tel qu'il était. Puis il arrête l'OS, remplace sa base, remet `donnees`, les secrets et les adresses, joue `avant` et redémarre la version en service. Ce qui a été écrit depuis la sauvegarde est perdu. Si l'une de ces étapes échoue, la version en service repart, et le refus dit ce qui est remis et ce qui ne l'est pas : une base déjà remplacée le reste.
-- **Une sauvegarde interrompue**, restic tué en route, ne bloque pas la suivante : chaque sauvegarde efface d'abord, par `restic unlock`, les verrous périmés du dépôt, ceux d'un processus mort de cette machine ou vieux de plus de 30 minutes.
+- **Une sauvegarde interrompue**, restic tué en route ou machine morte en pleine sauvegarde, ne bloque ni la suivante ni une restauration : chaque sauvegarde et chaque restauration efface d'abord, par `restic unlock`, les verrous périmés du dépôt, ceux d'un processus mort de cette machine ou vieux de plus de 30 minutes.
 - **Restaurer sur une autre machine** est aussi le geste qui déplace un OS. La machine qui le reçoit a le même Postgres, ou un plus récent :
 
 ```bash
@@ -137,7 +137,7 @@ Ses adresses répondent sur la machine neuve quand leur DNS y mène.
 
 ## L'état et la surveillance
 
-`etat` vérifie, sans rien changer, que chaque OS tourne et répond à chacune de ses adresses, appelée depuis la machine par Caddy et son certificat, et que son nom mène à la machine ; que sa sauvegarde a moins de 26 heures ; que la mémoire disponible dépasse 500 Mo et que le disque est utilisé à moins de 80 %. Il dit ses aperçus sans les compter : un aperçu en panne n'alerte personne. `<os> etat` ne regarde qu'un OS.
+`etat` vérifie, sans rien changer, que chaque OS tourne et répond à chacune de ses adresses, appelée depuis la machine par Caddy et son certificat, et que son nom mène à la machine ; que sa sauvegarde a moins de 26 heures ; que la mémoire disponible dépasse 500 Mo et que le disque est utilisé à moins de 80 %. Il dit ses aperçus sans les compter : un aperçu en panne n'alerte personne. Un OS sans version, qu'aucun push n'a encore mis en service, se dit lui aussi sans compter : ses adresses ne répondent qu'après le premier push. Une mise à jour qui attend un redémarrage de la machine se dit, sans compter : la machine marche, et rien ne la redémarre seule. `<os> etat` ne regarde qu'un OS. Chaque `etat`, et la surveillance toutes les cinq minutes, appellent la racine `/` de chaque adresse : elle ne doit rien écrire.
 
 Toutes les cinq minutes, si la machine va bien, elle appelle l'adresse de surveillance ; sinon elle se tait, et le service de surveillance avertit. Une machine morte se tait aussi. Tout service qui attend un appel HTTP convient, Healthchecks.io par exemple :
 
@@ -146,7 +146,7 @@ ssh -t deploiement@<machine> surveillance poser       # l'adresse se tape masqu�
 ssh deploiement@<machine> surveillance retirer
 ```
 
-`erreurs` montre ce que le programme d'un OS écrit sur sa sortie d'erreur, et ce que systemd dit de ses pannes, sur les dernières 24 heures.
+`erreurs` montre ce que le programme d'un OS écrit sur sa sortie d'erreur, et ce que systemd dit de ses pannes, sur les dernières 24 heures. Un programme qui écrit aussi ses journaux ordinaires sur sa sortie d'erreur, comme gunicorn ou le paquet `log` de Go, les y montre tous : il les règle vers sa sortie standard, ou à un niveau plus haut.
 
 ## Les aperçus
 
@@ -154,7 +154,7 @@ Un aperçu est l'OS d'une branche, servi à côté de l'OS, pour la voir avant d
 
 - **Son adresse** naît sous le domaine des aperçus de l'OS, que `adresse poser --apercus` pose : `ma-branche.apercus.exemple.ch`, ou `ma-branche.site.apercus.exemple.ch` pour l'adresse `site` d'un OS qui nomme les siennes. Le DNS de ce domaine mène tous ses sous-domaines à la machine.
 - **Son nom** est celui de la branche, en minuscules, chaque autre caractère devenu un tiret : `Fix/Envoi_2` donne `fix-envoi-2`. Deux branches qui donnent le même nom ne s'ouvrent pas ensemble.
-- **Sa base** naît vide à l'ouverture, et `demo` la remplit. Les aperçus d'un OS tournent sous un compte à eux, `ap-<os>`, qui n'entre ni dans la base ni dans les secrets du service.
+- **Sa base** naît vide à l'ouverture, et `demo` la remplit. `demo` se joue avant `avant`, sur une base sans aucune table : c'est `demo` qui y crée ce dont il a besoin. Les aperçus d'un OS tournent sous un compte à eux, `ap-<os>`, qui n'entre ni dans la base ni dans les secrets du service.
 - **Il suit chaque push de sa branche** : un aperçu construit bascule comme l'OS, et un push refusé le laisse tel qu'il tournait. Effacer la branche sur la machine ferme son aperçu.
 
 **Un aperçu à chaud** tourne par `dev`, dans un dossier que chaque push met à jour sur place : les fichiers de la branche y entrent, ceux qu'elle ne porte plus en sortent, et seul un fichier au contenu changé s'écrit, si bien que `dev` recharge la page en une seconde. Ce que la branche ne suit pas, comme les dépendances installées, reste. `construire` s'y joue à l'ouverture. Seul le lien que donne `apercu ouvrir --a-chaud`, porteur de sa clé, l'ouvre ; il pose un cookie, et sans lui l'aperçu répond 403. Ouvrir l'aperçu sans `--a-chaud` le remet construit.
